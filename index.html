@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>まっさら島</title>
+<meta name="description" content="何もない島から素材を集めて街をつくり、友達の島を略奪するゆるい対戦ゲーム">
+<meta name="theme-color" content="#9fd3ea">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--bg:#9fd3ea;--ink:#1f2a24;--panel:rgba(255,255,255,.95);--line:#d8e0d6;--acc:#ee7a2f;--bad:#d9443a;--war:#8e2f2f}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--ink);font:15px/1.45 "M PLUS Rounded 1c",system-ui,sans-serif;-webkit-tap-highlight-color:transparent;user-select:none}
+#c{position:fixed;inset:0;width:100%;height:100%;touch-action:none;display:block}
+.hud{position:fixed;top:max(8px,env(safe-area-inset-top));left:8px;right:8px;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:4px;pointer-events:none;max-width:600px;margin:auto}
+.r{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:3px 4px;text-align:center;box-shadow:0 3px 10px rgba(0,0,0,.1)}
+.r small{display:block;font-size:13px;opacity:.75;line-height:1.2;white-space:nowrap}
+.r b{font-size:14px;font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap}
+.r.full b{color:var(--acc)}
+.r.war b{color:var(--war)}
+.goal{grid-column:1/-1;font-size:13px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:5px 10px;line-height:1.35;display:flex;gap:8px;align-items:center}
+.goal span{flex:1}.goal b{color:var(--acc)}
+.goal em{font-style:normal;font-weight:800;color:#2c7a4b;white-space:nowrap}
+.tray{position:fixed;left:0;right:0;bottom:0;padding:8px 8px max(10px,env(safe-area-inset-bottom));display:flex;gap:6px;justify-content:center;background:linear-gradient(transparent,rgba(0,0,0,.18))}
+.tool{flex:1;max-width:92px;height:68px;border-radius:18px;border:2px solid var(--line);background:var(--panel);color:var(--ink);font-family:inherit;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,.14);padding:0}
+.tool svg{width:28px;height:28px}.tool span{font-size:13px;font-weight:800}
+.tool[aria-pressed=true]{border-color:var(--acc);box-shadow:0 0 0 3px var(--acc) inset}
+.tool.war{background:#fff2ee;border-color:#e9b3a8}
+button:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+#toast{position:fixed;left:50%;top:calc(max(8px,env(safe-area-inset-top)) + 116px);transform:translateX(-50%);background:var(--ink);color:#fff;padding:8px 16px;border-radius:999px;font-weight:800;opacity:0;transition:opacity .25s;pointer-events:none;max-width:92vw;text-align:center;font-size:14px;z-index:20}
+#toast.on{opacity:1}
+.ev{position:fixed;left:50%;top:calc(max(8px,env(safe-area-inset-top)) + 116px);transform:translate(-50%,-20px);background:#fff8ec;color:#3a2a1a;border:2px solid #e3c79a;padding:10px 14px;border-radius:14px;font-weight:800;opacity:0;transition:.35s;pointer-events:none;width:min(92vw,420px);font-size:14px;box-shadow:0 8px 24px rgba(0,0,0,.2);z-index:19}
+.ev.on{opacity:1;transform:translate(-50%,0)}
+.ev.bad{background:#fff0ee;border-color:#f0b0a8}
+.pop{position:fixed;pointer-events:none;font-weight:800;font-size:16px;color:#fff;text-shadow:0 1px 3px rgba(0,0,0,.6),0 0 2px #000;animation:up 1s ease-out forwards;white-space:nowrap;z-index:5}
+@keyframes up{to{transform:translateY(-46px);opacity:0}}
+.sheet{position:fixed;left:0;right:0;bottom:0;max-height:78vh;overflow:auto;background:#fff;border-radius:22px 22px 0 0;padding:14px 14px max(16px,env(safe-area-inset-bottom));box-shadow:0 -10px 30px rgba(0,0,0,.25);transform:translateY(105%);transition:transform .25s;z-index:10;max-width:640px;margin:auto}
+.sheet.on{transform:none}
+.sheet h2{margin:0 0 10px;font-size:18px;display:flex;justify-content:space-between;align-items:center}
+.x{width:44px;height:44px;border:0;background:none;color:var(--ink);font-size:22px;cursor:pointer}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+.rc{border:2px solid var(--line);border-radius:14px;padding:10px;background:none;color:var(--ink);text-align:left;font-family:inherit;cursor:pointer;min-height:44px}
+.rc b{display:block;font-size:15px}.rc i{display:block;font-style:normal;font-size:13px;opacity:.75}
+.rc .cost{font-size:13px;font-weight:800;margin-top:4px}.no{color:var(--bad)}
+.rc:disabled{opacity:.45}
+.tabs{display:flex;gap:6px;margin-bottom:10px}
+.tabs button{flex:1;height:44px;border-radius:12px;border:2px solid var(--line);background:none;font-family:inherit;font-weight:800;font-size:14px;color:var(--ink);cursor:pointer}
+.tabs button[aria-selected=true]{background:var(--war);border-color:var(--war);color:#fff}
+.me{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-bottom:10px;text-align:center}
+.me div{background:#f6f2ee;border-radius:12px;padding:6px 2px}.me small{display:block;font-size:13px;opacity:.7}.me b{font-size:16px}
+.foe{border:2px solid var(--line);border-radius:14px;padding:10px 12px;margin-bottom:8px}
+.foe h4{margin:0;font-size:16px;display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.tag{font-size:13px;font-weight:800;border-radius:999px;padding:1px 8px;background:#eee}
+.tag.rv{background:#fde1dc;color:var(--war)}.tag.sh{background:#e2eef8;color:#2c5f86}.tag.sc{background:#e6f4e0;color:#2c7a4b}
+.foe p{margin:2px 0 8px;font-size:13px;opacity:.8}
+.acts{display:flex;gap:6px;flex-wrap:wrap}
+.acts button{flex:1;min-width:86px;height:44px;border-radius:12px;border:0;font-family:inherit;font-weight:800;font-size:13px;cursor:pointer;background:#eee;color:var(--ink);line-height:1.15}
+.acts .raid{background:var(--war);color:#fff}
+.acts button:disabled{opacity:.4}
+.hist{font-size:14px;border-bottom:1px solid var(--line);padding:8px 2px}
+.hist small{display:block;opacity:.6;font-size:13px}
+.rank{display:flex;gap:10px;padding:8px 2px;border-bottom:1px solid var(--line);font-size:15px}
+.rank b{width:28px;text-align:right}.rank span{flex:1}.rank.mine{background:#fff6ec}
+.empty{text-align:center;opacity:.7;padding:20px 0;font-size:14px}
+.card{position:fixed;left:10px;right:10px;bottom:calc(90px + env(safe-area-inset-bottom));max-width:420px;margin:auto;background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:12px 14px;box-shadow:0 10px 30px rgba(0,0,0,.22);display:none;z-index:6}
+.card.on{display:block}.card h3{margin:0 0 4px;font-size:17px}.card p{margin:0;font-size:14px;opacity:.85}
+.dlg{position:fixed;inset:0;display:none;place-items:center;background:rgba(0,0,0,.45);padding:20px;z-index:30}
+.dlg.on{display:grid}
+.dlg>div{background:#fff;border-radius:20px;padding:20px;width:min(360px,100%)}
+.dlg h2{margin:0 0 8px;font-size:20px;text-align:center}.dlg p{margin:0 0 14px;white-space:pre-line}
+.dlg .bs{text-align:center}
+.dlg button{height:44px;padding:0 18px;border-radius:12px;border:0;font-weight:800;font-family:inherit;font-size:15px;margin:4px;cursor:pointer;background:var(--line);color:var(--ink)}
+.dlg button.go{background:var(--acc);color:#fff}
+.dlg input{width:100%;height:48px;border-radius:12px;border:2px solid var(--line);padding:0 12px;font:16px inherit;font-family:inherit;margin-bottom:12px}
+.big{font-size:42px;text-align:center;font-weight:800;margin:4px 0 8px}
+.small{font-size:13px;opacity:.7}
+#load{position:fixed;inset:0;display:grid;place-items:center;font-weight:800;font-size:18px;background:var(--bg);z-index:40;text-align:center;padding:20px}
+@media(prefers-reduced-motion:reduce){.pop{animation-duration:.01s}.sheet,.ev,#toast{transition:none}}
+</style>
+</head>
+<body>
+<div id="load">島を準備中…</div>
+<canvas id="c" aria-label="島の3D画面。1本指で回転、2本指で拡大と移動、タップで採取や建設"></canvas>
+<div class="hud">
+  <div class="r" id="rw"><small>木</small><b id="w">0</b></div>
+  <div class="r" id="rs"><small>石</small><b id="s">0</b></div>
+  <div class="r" id="rf"><small>食料</small><b id="f">0</b></div>
+  <div class="r" id="ri"><small>鉄</small><b id="i">0</b></div>
+  <div class="r"><small>村人</small><b id="p">0</b></div>
+  <div class="r war"><small>兵</small><b id="a">0</b></div>
+  <div class="goal"><span id="goal"></span><em id="shield"></em></div>
+</div>
+<div id="toast" role="status"></div>
+<div class="ev" id="ev" role="status"></div>
+<div class="card" id="card"><h3 id="ct"></h3><p id="cp"></p></div>
+<nav class="tray" id="tray"></nav>
+<div class="sheet" id="bsheet"><h2><span>何を建てる？</span><button class="x" data-close aria-label="閉じる">×</button></h2><div class="grid" id="list"></div></div>
+<div class="sheet" id="wsheet"><h2><span>対戦</span><button class="x" data-close aria-label="閉じる">×</button></h2>
+  <div class="me" id="me"></div>
+  <div class="tabs" role="tablist"><button role="tab" data-tab="foes" aria-selected="true">相手を探す</button><button role="tab" data-tab="hist" aria-selected="false">履歴</button><button role="tab" data-tab="rank" aria-selected="false">ランキング</button></div>
+  <div id="wbody"></div>
+  <p class="small" style="margin-top:14px">他の機種で続きを遊ぶには<button id="codeBtn" style="border:0;background:none;color:var(--acc);font:inherit;font-weight:800;cursor:pointer;min-height:44px">引き継ぎコード</button>を使います。</p>
+</div>
+<div class="dlg" id="dlg"><div><h2 id="dT"></h2><div id="dX"></div><p id="dP"></p><div class="bs" id="dB"></div></div></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script type="module" src="game.js"></script>
+</body>
+</html>
