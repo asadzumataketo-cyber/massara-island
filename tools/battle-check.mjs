@@ -110,6 +110,12 @@ const sp = await goodSpot('mars');
 await page.mouse.move(sp.x, sp.y); await page.mouse.down(); await page.mouse.move(sp.x + 60, sp.y + 10, { steps: 6 }); await page.mouse.up();
 await page.waitForTimeout(200);
 ok((await flow()).cmds === 0, 'ドラッグでは兵を置かない');
+// 指を画面の板（兵の札）の上で離しても、そのあとのタップが効く
+{ const bb = await page.locator('[data-u="mars"]').boundingBox();
+  await page.mouse.move(sp.x, sp.y); await page.mouse.down(); await page.mouse.move(bb.x + bb.width / 2, bb.y + bb.height / 2, { steps: 6 }); await page.mouse.up();
+  await page.evaluate(() => { document.getElementById('toast').textContent = ''; });
+  await page.touchscreen.tap(hp.x, hp.y); await page.waitForTimeout(300);
+  ok((await page.textContent('#toast')) === 'ここには置けません', '画面の外で指を離した後もタップが効く'); }
 
 if (mode === 'layout') {
   await page.evaluate(() => document.querySelector('#btQuit').click());

@@ -32,6 +32,7 @@ const base = `http://127.0.0.1:${server.address().port}/index.html`;
 log('画面の確認', new Date().toISOString());
 
 const fails = [], errs = [], shots = [];
+let NEW = null; // この確認で作った島の資格情報（島の切り替えの確認に使う）
 let allow400 = false; // サーバーにまだ redeem が無い間、プロモコードを送った時の 400 は予定どおりの失敗として数えない
 const ok = (c, m) => { if (!c) fails.push(m); log((c ? '合格 ' : '不合格 ') + m); };
 const browser = await chromium.launch();
@@ -94,12 +95,15 @@ const waitHome = page => page.waitForFunction(() => !document.getElementById('hu
   await page.fill('#nm', '画面テスト8新');
   await act(page, 'go');
   await page.waitForSelector('#scr .talk', { timeout: 20000 });
-  const me = await page.evaluate(() => JSON.parse(localStorage.getItem('massara-cred-v1')));
+  const me = await page.evaluate(() => JSON.parse(localStorage.getItem('massara-cred-v1'))); NEW = me;
   log('作った島：画面テスト8新 id=' + me.id);
   ok(true, 'join の後に、はじめの案内（ミネルヴァ）');
   await layout(page, '案内'); await shot(page, '02-onboard');
-  for (let i = 0; i < 3; i++) { await act(page, 'next'); await page.waitForTimeout(250); }
-  await page.waitForSelector('#altar'); await shot(page, '02-summon');
+  await page.keyboard.press('Escape'); await page.waitForTimeout(300);
+  ok(await vis(page, '#altar'), 'Esc：案内は飛ばして神託召喚へ進む');
+  await page.keyboard.press('Escape'); await page.waitForTimeout(300);
+  ok(await vis(page, '#scr') && await vis(page, '#altar'), 'Esc：神託召喚は飛ばせない');
+  await shot(page, '02-summon');
   await act(page, 'go');
   await page.waitForTimeout(700); await shot(page, '02-summon-glow');
   await page.waitForFunction(() => document.getElementById('scrT').textContent === '召喚結果', null, { timeout: 20000 });
@@ -258,6 +262,15 @@ const sA = { };
   await page.click('[data-go="shop"]'); await page.waitForTimeout(300);
   const shop = await text(page, '#scrB');
   ok(shop.includes('準備中') && !/¥|購入/.test(shop), 'ショップは「準備中」（購入ボタンなし）'); await shot(page, '10-shop');
+  // データ連携で別の島（さっき作った島）に切り替え、地形が作り直されるか
+  await page.click('#scrGear'); await page.waitForTimeout(300); await act(page, 'link'); await page.waitForTimeout(300);
+  await page.click('#scr [data-act="tab"][data-v="linkTab:input"]'); await page.waitForTimeout(300);
+  await page.fill('#rc', NEW.id + '.' + NEW.secret); await act(page, 'restore');
+  await page.waitForFunction(() => document.getElementById('hName').textContent === '画面テスト8新', null, { timeout: 30000 }).catch(() => {});
+  await page.waitForTimeout(1500);
+  const sw = await page.evaluate(async () => { const g = await import('/game.js'), G = await import('/rules.js'); const j = await g.call('state', {}, true), T = G.genIsland(j.st.seed); return { name: document.getElementById('hName').textContent, same: JSON.stringify(T) === JSON.stringify(g.terrain()) }; });
+  ok(sw.name === '画面テスト8新' && sw.same, 'データ連携で別の島に切り替えると、地形もその島のものに作り直す');
+  await shot(page, '11-switched');
   await page.context().close();
 }
 
