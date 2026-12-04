@@ -10,11 +10,11 @@ export const BD = {
   fisher:   { n: '漁師小屋', d: '水辺に建てる。魚をとる（食料10/分）', cost: { w: 8, s: 2 }, job: 'f', rate: 10, shore: 1 },
   store:    { n: '倉庫', d: '素材の上限 +100', cost: { w: 20, s: 10 }, store: 100 },
   well:     { n: '井戸', d: '村人の機嫌がよくなり家出しにくい', cost: { s: 12, i: 2 }, happy: 1 },
-  tower:    { n: '見張り台', d: '防衛+4。スパイを見つけやすくなる', cost: { w: 15, s: 15 }, def: 4 },
+  tower:    { n: 'スペクラ', d: '防衛+4。スパイを見つけやすくなる', cost: { w: 15, s: 15 }, def: 4 },
   hideout:  { n: 'スパイの隠れ家', d: 'スパイを送れるようになる。1軒ごとに成功率+10%', cost: { w: 20, s: 10 }, spy: 1 },
   mine:     { n: '鉱山', d: '鉄を掘る（鉄3/分）', cost: { w: 20, s: 15 }, job: 'i', rate: 3, lv: 1 },
   barracks: { n: '兵舎', d: '村人1人が兵を育てる（育てる兵の種類を選べる）', cost: { w: 25, s: 20, i: 5 }, job: 'army', lv: 1 },
-  wall:     { n: 'ユノの城壁', d: '兵の進路をふさぐ', cost: { s: 6 }, wall: 1 },
+  wall:     { n: 'ムールス', d: '兵の進路をふさぐ', cost: { s: 6 }, wall: 1 },
   onsen:    { n: '温泉', d: '掘ったら湧いた。家出しなくなる', cost: {}, hide: 1, happy: 1 }
 };
 export const LV = [{ r: 5.6 }, { r: 7.8, c: { w: 30, s: 20, f: 10 } }, { r: 10, c: { w: 80, s: 60, f: 40 } }, { r: 13, c: { w: 150, s: 120, f: 80, i: 15 } }];
@@ -25,15 +25,15 @@ export const RAID_SHIELD_MIN = 60; // 略奪された後の保護（分）
 export const NAMES = ['たけし','ゆうと','はると','さくら','ひなた','そうた','みお','けんじ','あおい','りく','ゆい','だいち','こはる','しょう','まな','げんさん','とめ','ポチ','ジョン','かつお','まさる','のぞみ','ごんた','すずめ','てつ','ひろし','ちよ','ぼんじり','ゆきち','まめ'];
 // 兵の種類。cost は1人ぶんの素材、mins は1人育つのにかかる分数（表示名は仮）
 export const TROOPS = {
-  mars:  { n: 'マルス兵', cost: { f: 8, i: 1 }, mins: 1 },
-  diana: { n: 'ディアナ弓兵', cost: { f: 6, w: 4, i: 1 }, mins: 1 },
-  inf:   { n: '歩兵', cost: { f: 5 }, mins: 0.5 }
+  mars:  { n: 'レギオナリウス', cost: { f: 8, i: 1 }, mins: 1 },
+  diana: { n: 'サギッタリウス', cost: { f: 6, w: 4, i: 1 }, mins: 1 },
+  inf:   { n: 'ペデス', cost: { f: 5 }, mins: 0.5 }
 };
 // 隊長（初回ガチャで1人もらう）
 export const CAPTAINS = {
-  jupiter:  { n: '雷の隊長ユピテル', who: 'げんさん', kind: 'land' },
-  neptune:  { n: '海の隊長ネプトゥヌス', who: 'ぼんじり', kind: 'sea' },
-  hayabusa: { n: '空の隊長 ハヤブサもどき', who: 'とめ', kind: 'air' }
+  jupiter:  { n: 'ユピテル・トナンス', who: 'げんさん', kind: 'land' },
+  neptune:  { n: 'ネプトゥヌス・アエクオレウス', who: 'ぼんじり', kind: 'sea' },
+  hayabusa: { n: 'アッキピテル', who: 'とめ', kind: 'air' }
 };
 export const STARTER_TROOPS = { mars: 3 };
 export const COST = { scout: { f: 5 }, spy: { s: 10, f: 10 } };
@@ -86,7 +86,7 @@ export const defense = st => count(st, 'tower') * 4 + Math.floor(army(st) * 1.5)
 export function workers(st) { const jobs = []; st.blds.forEach((b, i) => { if (BD[b.t].job) jobs.push(i); }); return jobs.slice(0, st.v.length); }
 export function rates(st) { // 1分あたり
   const r = { w: 0, s: 0, f: -st.v.length * EAT, i: 0, army: 0 };
-  for (const i of workers(st)) { const d = BD[st.blds[i].t]; if (d.job === 'army') r.army += 1; else r[d.job] += d.rate; }
+  for (const i of workers(st)) { const b = st.blds[i], d = BD[b.t]; if (d.job === 'army') r.army += 1 / TROOPS[b.train || 'mars'].mins; else r[d.job] += d.rate; }
   return r;
 }
 export const can = (st, c) => Object.entries(c).every(([r, n]) => (st.r[r] || 0) >= n);

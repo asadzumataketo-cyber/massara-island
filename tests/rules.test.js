@@ -1,7 +1,7 @@
 // 兵・隊長・初回ガチャ・古い保存データの変換の検証
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { newState, migrate, firstGacha, settle, rng, army, TROOPS, CAPTAINS, STARTER_TROOPS, BD, defense, power, GOALS } from '../rules.js';
+import { rates, newState, migrate, firstGacha, settle, rng, army, TROOPS, CAPTAINS, STARTER_TROOPS, BD, defense, power, GOALS } from '../rules.js';
 
 const clone = o => JSON.parse(JSON.stringify(o));
 // 古い形（army 数値、兵舎に train なし）の保存データ
@@ -110,4 +110,11 @@ test('目標「兵を育てよう」は兵の合計3以上でクリア', () => {
   assert.equal(g(st), false);
   st.troops.diana = 3;
   assert.equal(g(st), true);
+});
+
+test('rates の兵の増える速さは兵の種類ごとの毎分の人数', () => {
+  const st = newState(1, 'x');
+  st.blds.push({ t: 'barracks', k: 1, train: 'inf' }, { t: 'barracks', k: 2, train: 'mars' });
+  st.v = ['a', 'b'];
+  assert.equal(rates(st).army, 2 + 1);
 });
