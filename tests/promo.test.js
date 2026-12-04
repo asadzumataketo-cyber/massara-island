@@ -66,7 +66,7 @@ test('clipReward fill は 木・石・鉄・食料を倉庫上限まで、エネ
 });
 
 test('clipReward fill と個別量は大きい方（個別が大きくても上限で切る）', () => {
-  // 個別量 w:30 は room(40) より小さい → fill の 40。個別 s:500 は上限で room(100) まで
+  // 個別量 w:30 は room(40) より小さい → fill の 40。個別 s:500 は s の room が 0 なので出ない
   assert.deepEqual(clipReward({ w: 10, s: 50 }, { w: 30, s: 500, fill: true }, 50, 60, 0), { w: 40, f: 50, i: 50, e: 60 });
 });
 
@@ -139,6 +139,18 @@ test('redeem は 使用記録→uses加算→素材保存 の順で、失敗し�
   assert.match(fn, /from\('isl_code_uses'\)\.delete\(\)/, '巻き戻しがない');
   assert.match(fn, /\.eq\('uses', /, 'uses の加算が条件付きでない');
   assert.match(fn, /23505/, '主キー違反（もう使った）を見ていない');
+});
+
+test('redeem は保存が成功した後は巻き戻さない（load は try の外・巻き戻しは保存前だけ）', () => {
+  const fn = code.slice(code.indexOf('async function redeem('), code.indexOf('Deno.serve('));
+  const iSaved = fn.indexOf('saved = true'), iCatch = fn.indexOf('catch (e)'), iLoad = fn.indexOf('view(await load(id))');
+  assert.ok(iSaved > 0, '保存成功の印がない');
+  assert.ok(iSaved < iCatch, '印は catch より前に立てる');
+  assert.ok(iLoad > iCatch, '返す状態の load が try の中にある');
+  const catchPart = fn.slice(iCatch, iLoad);
+  assert.match(catchPart, /if \(saved\) throw e;/, 'saved の時は巻き戻さず投げ直す');
+  assert.ok(catchPart.indexOf('if (saved) throw e;') < catchPart.indexOf('undoUse'), '巻き戻しより前に saved を見る');
+  assert.match(catchPart, /try \{ await undoUse\(\); \} catch/, '使用記録の削除失敗で後続の戻しが飛ばない');
 });
 
 test('移行ファイル: 2つの表があり、RLS を有効にしてポリシーは作らない', () => {

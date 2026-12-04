@@ -273,7 +273,8 @@ async function redeem(id: string, secret: string, raw: unknown) {
   const { error: ue } = await sb.from('isl_code_uses').insert({ player: id, code });
   if (ue) { if ((ue as any).code === '23505') fail(USED_CODE); throw ue; }
   const undoUse = () => sb.from('isl_code_uses').delete().eq('player', id).eq('code', code);
-  let bumped = false;
+  let outGot: Record<string, number> = {};
+  let bumped = false, saved = false; // saved: 素材の保存が成功した印。立った後は絶対に巻き戻さない
   try {
     // 2) uses を条件付きで+1（読んだ時の値のままなら更新。上限・期限は読み直して確かめる）
     let cur = row;
@@ -283,7 +284,8 @@ async function redeem(id: string, secret: string, raw: unknown) {
       if (error) throw error;
       if ((data || []).length === 1) bumped = true; else cur = await readCode();
     }
-    if (!bumped) fail('混み合っています。もう一度どうぞ');
+    // 無制限のコードの uses は数えるだけなので、競合で+1できなくても受け付ける（上限のあるコードは失敗にする）
+    if (!bumped && row.max_uses != null) fail('混み合っています。もう一度どうぞ');
     // 3) 素材とアウルムを保存（競合したら読み直して当て直す）
     let got: Record<string, number> = {};
     await retrySave(id, Date.now(), {}, (st) => {
@@ -291,17 +293,23 @@ async function redeem(id: string, secret: string, raw: unknown) {
       for (const [k, n] of Object.entries(got)) { if (k === 'c') st.c = (st.c || 0) + n; else st.r[k] += n; }
       G.addLog(st, P.logText(code, got, row.reward), false, Date.now());
     });
-    return { ...view(await load(id)), out: { got } };
+    saved = true;
+    outGot = got;
   } catch (e) {
-    // 保存に失敗したら、使用記録を消し、加算した uses も戻す（もう一度使えるように）
-    await undoUse();
-    if (bumped) for (let i = 0; i < 6; i++) {
-      const c2 = await readCode(); if (!c2) break;
-      const { data } = await sb.from('isl_codes').update({ uses: Math.max(0, c2.uses - 1) }).eq('code', code).eq('uses', c2.uses).select('code');
-      if ((data || []).length === 1) break;
-    }
+    // 保存が成功した後は巻き戻さない（報酬は付与済み）。保存前の失敗だけ、使用記録を消し、加算した uses も戻す
+    if (saved) throw e;
+    try { await undoUse(); } catch (e2) { console.error('undoUse', code, e2); }
+    if (bumped) try {
+      for (let i = 0; i < 6; i++) {
+        const c2 = await readCode(); if (!c2) break;
+        const { data } = await sb.from('isl_codes').update({ uses: Math.max(0, c2.uses - 1) }).eq('code', code).eq('uses', c2.uses).select('code');
+        if ((data || []).length === 1) break;
+      }
+    } catch (e3) { console.error('undoUses', code, e3); }
     throw e;
   }
+  // 返す状態の読み直し。失敗しても報酬は付与済みなので巻き戻さない（画面は再読み込みで確認できる）
+  return { ...view(await load(id)), out: { got: outGot } };
 }
 
 Deno.serve(async (req) => {
