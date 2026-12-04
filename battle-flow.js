@@ -72,3 +72,10 @@ export function deployTiles(b, u) {
   for (let k = 0; k < N * N; k++) if (canDeploy(b, u, k)) r.push(k);
   return r;
 }
+
+// 延長ボタンを出すかの目安のエネルギー。base：{ e 受け取った時の値, rate 1分あたり, cap 上限, at 受け取った時刻 }
+// 戦闘の間もフルメンでたまるので、開始時の1回の値のままにしない
+export function energyAt(base, now) {
+  if (!base) return 0;
+  return Math.min(base.cap, base.e + base.rate * Math.max(0, now - base.at) / 60000);
+}

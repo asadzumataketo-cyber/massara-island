@@ -148,7 +148,7 @@ if (mode === 'layout') {
     await page.click('#btQuit');
   } else {
     // 延長：本番が古い版（エネルギー無し）でも画面を確かめるため、目安のエネルギーだけ手元で入れる
-    await page.evaluate(() => { const f = window.__bv.openBattle.last.flow; if (!(f.energy >= 15)) { f.energy = 99; window.__fakeEnergy = 1; } });
+    await page.evaluate(() => { const f = window.__bv.openBattle.last.flow; if (!(f.energy >= 15)) { f.energy = 99; f.base = { e: 99, rate: 0, cap: 99, at: Date.now() }; window.__fakeEnergy = 1; } });
     await page.waitForFunction(() => !document.getElementById('btExt').hidden || window.__bv.openBattle.last.flow.phase === 'over', null, { timeout: 120000 });
     ok(!(await page.evaluate(() => document.getElementById('btExt').hidden)), '時計0で増援のボタンが出る');
     await shot('task-7-ext.png');

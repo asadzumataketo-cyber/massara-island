@@ -4,7 +4,7 @@
 import { UNIT, summary } from './battle.js';
 import { N, C0, isLand, TROOPS, CAPTAINS, RES, ENERGY } from './rules.js';
 import { unitModel, wallModel, extraModel, bldModel, paintTiles } from './models.js';
-import { createFlow, put, go, quit, advance, ext, decline, clockLabel, deployTiles, QUIPS } from './battle-flow.js';
+import { createFlow, put, go, quit, advance, ext, decline, clockLabel, deployTiles, QUIPS, energyAt } from './battle-flow.js';
 
 const T3 = globalThis.THREE;
 const LAYER = 1;            // 戦闘の物はこの層だけに置き、カメラもこの層だけを見る（自分の島は層0のまま隠れる）
@@ -59,8 +59,10 @@ export async function openBattle({ call, scene, cam, ctr, to, name }) {
 
   const f = createFlow(st.snap, st.seed, st.army);
   openBattle.last = { flow: f, start: st, out: null };
-  // 延長ボタンを出すかの目安。battle_start の後の自分の島のエネルギー（支払いはサーバーが締めた時点で判定）
-  call('state').then(j => { f.energy = Number(j && j.st && j.st.r && j.st.r.e) || 0; }).catch(() => { });
+  // 延長ボタンを出すかの目安。battle_start の後の自分の島のエネルギーに、戦闘中にフルメンでたまる分を足していく
+  // （支払いはサーバーが締めた時点で判定）。frame ごとに energyAt で計算し直す
+  f.base = null;
+  call('state').then(j => { if (j && j.st && j.st.r) f.base = { e: Number(j.st.r.e) || 0, rate: Number(j.rates && j.rates.e) || 0, cap: Number(j.ecap) || Infinity, at: Date.now() }; }).catch(() => { });
   return new Promise(done => run({ f, st, call, scene, cam, ctr, name, toast, unhook, done }));
 }
 
@@ -343,6 +345,7 @@ function run({ f, st, call, scene, cam, ctr, name, toast, unhook, done }) {
     const real = Math.max(0, (now - last) / 1000); last = now;
     // 見えていない間に止まった分も、戻った時にまとめて進める（サーバーの締め切りを過ぎないように）
     if (f.phase === 'run') {
+      if (f.base) f.energy = energyAt(f.base, Date.now());
       acc += real;
       while (acc >= .1 && f.phase === 'run') {
         posPrev();

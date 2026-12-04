@@ -39,9 +39,9 @@ export const TROOPS = {
 };
 // 隊長（初回ガチャで1人もらう）
 export const CAPTAINS = {
-  jupiter:  { n: 'ユピテル・トナンス', who: 'げんさん', kind: 'land' },
-  neptune:  { n: 'ネプトゥヌス・アエクオレウス', who: 'ぼんじり', kind: 'sea' },
-  hayabusa: { n: 'アッキピテル', who: 'とめ', kind: 'air' }
+  jupiter:  { n: 'ユピテル・トナンス', who: 'げんさん', kind: 'land', good: '雷で周りの兵を強くする。空の敵を落とせる', quirk: '雷がたまに自分に落ちる' },
+  neptune:  { n: 'ネプトゥヌス・アエクオレウス', who: 'ぼんじり', kind: 'sea', good: '海から上陸し、守りの手薄な裏側を突く', quirk: '陸に上がると遅い' },
+  hayabusa: { n: 'アッキピテル', who: 'とめ', kind: 'air', good: '空から攻撃し、城壁を越える', quirk: '燃料切れで勝手に帰る' }
 };
 export const STARTER_TROOPS = { mars: 3 };
 export const COST = { scout: { f: 5 }, spy: { s: 10, f: 10 } };
@@ -174,10 +174,10 @@ export const GOALS = [
   ['木こり小屋を建てて村人に働いてもらおう', st => count(st, 'lumber') > 0],
   ['畑か漁師小屋で食料を確保しよう', st => count(st, 'farm') + count(st, 'fisher') > 0],
   ['村人を5人にしよう', st => st.v.length >= 5],
-  ['見張り台を建てて守りを固めよう', st => count(st, 'tower') > 0],
+  ['スペクラを建てて守りを固めよう', st => count(st, 'tower') > 0],
   ['島を開拓しよう', st => st.lv >= 1],
   ['兵舎を建てて兵を育てよう', st => army(st) >= 3],
-  ['どこかの島を略奪しよう', st => (st.wins || 0) >= 1],
+  ['どこかの島に攻め込もう', st => (st.wins || 0) >= 1],
   ['村人を15人にしよう', st => st.v.length >= 15]
 ];
 export function checkGoals(st) { let n = 0; while (GOALS[st.g] && GOALS[st.g][1](st)) { st.g++; n++; const C = cap(st); st.r.w = Math.min(C, st.r.w + 10); st.r.f = Math.min(C, st.r.f + 10); addLog(st, '目標クリア！ ごほうびに木10・食料10'); } return n; }
