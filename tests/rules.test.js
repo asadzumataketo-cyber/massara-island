@@ -190,3 +190,10 @@ test('総合力：建物ごとにレベル×10、島民5、兵2、防衛値、�
   assert.equal(total(st), 5 * 10 + 3 * 5 + 4 * 2 + d + 30);
   assert.equal(count(st, 'tower'), 1);
 });
+
+test('城壁は総合力に数えない（Ruling 15）', () => {
+  const st = newState(1, 'x');
+  const before = total(st);
+  for (let i = 0; i < 10; i++) st.blds.push({ t: 'wall', k: 100 + i });
+  assert.equal(total(st), before);
+});

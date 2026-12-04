@@ -179,5 +179,5 @@ export const GOALS = [
 ];
 export function checkGoals(st) { let n = 0; while (GOALS[st.g] && GOALS[st.g][1](st)) { st.g++; n++; const C = cap(st); st.r.w = Math.min(C, st.r.w + 10); st.r.f = Math.min(C, st.r.f + 10); addLog(st, '目標クリア！ ごほうびに木10・食料10'); } return n; }
 export const power = st => army(st) * 2 + st.v.length + st.blds.length;
-// 総合力（ランキングと相手選び）：建物ごとにレベル×10（レベルの無い建物は1）、島民1人5、兵1人2、防衛値、隊長30
-export const total = st => st.blds.reduce((a, b) => a + (b.lv || 1) * 10, 0) + st.v.length * 5 + army(st) * 2 + defense(st) + (st.captain ? 30 : 0);
+// 総合力（ランキングと相手選び）：城壁を除く建物ごとにレベル×10（レベルの無い建物は1）、島民1人5、兵1人2、防衛値、隊長30
+export const total = st => st.blds.reduce((a, b) => a + (b.t !== 'wall' ? (b.lv || 1) * 10 : 0), 0) + st.v.length * 5 + army(st) * 2 + defense(st) + (st.captain ? 30 : 0);

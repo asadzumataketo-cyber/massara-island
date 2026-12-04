@@ -391,3 +391,31 @@ test('最長の再現でも速い：兵40体・設備40個・偵察＋戦闘＋�
   assert.equal(b.tick, SCOUT_TICKS - 1 + BATTLE_TICKS + EXT_TICKS); // 1499 コマ＝最長
   assert.ok(ms < 300, ms + 'ms');
 });
+
+test('画面式の進め方（コマごとに command→時計0で canExt→ext→step）と run の再現が一致する', () => {
+  const { snap, A, k } = extSetup();
+  const plan = { 50: { a: 'put', u: 'mars', k } }; // 偵察中の put
+  const sent = [];
+  const b = createBattle(snap, 4, JSON.parse(JSON.stringify(A)));
+  let extTick = -1;
+  for (;;) {
+    const p = plan[b.tick];
+    if (p) { const c = { c: b.tick, ...p }; sent.push(c); command(b, c); }
+    if (b.tick === extTick + 1 && extTick >= 0) { const c = { c: b.tick, a: 'put', u: 'mars', k }; sent.push(c); command(b, c); } // 延長中の put
+    if (isOver(b)) {
+      if (!canExt(b)) break;
+      const c = { c: b.tick, a: 'ext' }; sent.push(c); command(b, c); extTick = b.tick;
+      continue;
+    }
+    step(b);
+  }
+  assert.equal(summary(b).ext, 1);
+  assert.ok(sent.some(c => c.a === 'put' && c.c < SCOUT_TICKS), '偵察中の put がない');
+  assert.ok(sent.some(c => c.a === 'put' && c.c > extTick), '延長中の put がない');
+  assert.equal(b.left.mars, 0);
+  const r = run(snap, 4, JSON.parse(JSON.stringify(A)), sent);
+  assert.equal(r.tick, b.tick);
+  assert.equal(JSON.stringify(r.units), JSON.stringify(b.units));
+  assert.equal(JSON.stringify(r.blds), JSON.stringify(b.blds));
+  assert.deepEqual(summary(r), summary(b));
+});
