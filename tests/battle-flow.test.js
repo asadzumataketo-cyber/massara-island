@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { genIsland, N, HOME, ENERGY } from '../rules.js';
-import { snapshot, canDeploy, run, summary, SCOUT_TICKS, BATTLE_TICKS } from '../battle.js';
+import { snapshot, canDeploy, run, summary, SCOUT_TICKS, BATTLE_TICKS, MAX_CMDS } from '../battle.js';
 import { createFlow, put, go, quit, advance, ext, decline, clockLabel, deployTiles, QUIPS } from '../battle-flow.js';
 
 const T = genIsland(42);
@@ -133,4 +133,29 @@ test('癖の一言', () => {
   assert.equal(QUIPS.fuel_out, '燃料切れ…');
   assert.ok(QUIPS.bolt_self.startsWith('ギャー'));
   assert.equal(SCOUT_TICKS, 300);
+});
+
+test('記録の上限：サーバーが読む MAX_CMDS 件まで。超える指示は受け付けず、撤退の1件分だけ残す', () => {
+  const snap = hardSnap(), f = createFlow(snap, 5, A());
+  advance(f, 3); put(f, 'mars', first(f.b, 'mars'));
+  while (f.cmds.length < MAX_CMDS - 1) f.cmds.push({ c: f.b.tick, a: 'go', k: HOUSE }); // 連打した後を作る
+  const tick = f.b.tick, n = f.cmds.length, units = f.b.units.length;
+  assert.equal(go(f, HOUSE), 'over', '上限では go を受け付けない');
+  assert.equal(put(f, 'mars', first(f.b, 'mars')), 'over', '上限では put を受け付けない');
+  assert.equal(f.cmds.length, n);
+  assert.equal(f.b.units.length, units, '受け付けない指示は戦闘の状態も変えない');
+  quit(f);
+  assert.equal(f.cmds.length, MAX_CMDS, '撤退は最後の1件として受け付ける');
+  assert.equal(f.cmds[MAX_CMDS - 1].a, 'quit');
+  assert.equal(f.phase, 'over');
+  assert.equal(run(snap, 5, A(), f.cmds).tick, tick, '先頭 MAX_CMDS 件に撤退が入るので run も同じコマで終わる');
+});
+
+test('記録の上限：時計0の延長も上限なら受け付けず、終わりにする', () => {
+  const f = createFlow(hardSnap(), 6, A()); f.energy = ENERGY.ext;
+  advance(f, 1e6); assert.equal(f.phase, 'ext');
+  while (f.cmds.length < MAX_CMDS - 1) f.cmds.push({ c: 0, a: 'go', k: HOUSE });
+  assert.equal(ext(f), false);
+  assert.equal(f.phase, 'over');
+  assert.ok(!f.cmds.some(c => c.a === 'ext'));
 });

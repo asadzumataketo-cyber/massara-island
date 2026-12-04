@@ -109,6 +109,8 @@ if (mode === 'layout') {
   await page.evaluate(() => document.querySelector('#btQuit').click());
   await page.evaluate(() => document.querySelector('#btQuit').click());
   await page.waitForFunction(() => !document.getElementById('btRes').hidden, null, { timeout: 20000 });
+  await page.waitForTimeout(600);
+  await checkTitle();
   await shot('task-7-result-360.png');
   await page.click('#btBack');
   finish();
@@ -160,6 +162,7 @@ if (mode === 'layout') {
   }
   await page.waitForFunction(() => !document.getElementById('btRes').hidden, null, { timeout: 60000 });
   await page.waitForTimeout(600);
+  await checkTitle();
   await shot(mode === 'quit' ? 'task-7-result.png' : 'task-7-result-ext.png');
   const res = await page.evaluate(async () => {
     const { run, summary } = await import('/battle.js'); const L = window.__bv.openBattle.last, s = L.start;
@@ -173,6 +176,20 @@ if (mode === 'layout') {
   console.log('サーバーと手元の壊した割合：', res.out && res.out.pct, '/', res.local.pct, res.out && res.out.pct === res.local.pct ? '（一致）' : '（違う）');
   await page.click('#btBack');
   finish();
+}
+
+// 結果画面の題字が帯の上で読めるか：実際の文字色と帯の色（濃い側・薄い側）の明るさの比（WCAG のコントラスト比）を見る
+async function checkTitle() {
+  const t = await page.evaluate(() => {
+    const e = document.getElementById('btResT'), cs = getComputedStyle(e), root = getComputedStyle(document.documentElement);
+    return { text: e.textContent, color: cs.color, bg: [root.getPropertyValue('--navy2').trim(), root.getPropertyValue('--navy').trim()], rect: e.getBoundingClientRect().height };
+  });
+  const rgb = c => { if (c[0] === '#') { const n = parseInt(c.slice(1), 16); return [n >> 16, n >> 8 & 255, n & 255]; } return c.match(/[\d.]+/g).slice(0, 3).map(Number); };
+  const lum = c => { const [r, g, b] = rgb(c).map(v => { v /= 255; return v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; }); return .2126 * r + .7152 * g + .0722 * b; };
+  const ratio = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + .05) / (Math.min(x, y) + .05); };
+  const worst = Math.min(...t.bg.map(c => ratio(t.color, c)));
+  console.log('結果の題字：', t.text, '文字色', t.color, '帯の色', t.bg.join(' → '), 'コントラスト比', worst.toFixed(2));
+  ok(worst >= 4.5, '結果の題字が帯の上で読める（コントラスト比 ' + worst.toFixed(2) + ' ≧ 4.5）');
 }
 
 async function finish() {

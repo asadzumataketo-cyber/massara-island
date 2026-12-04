@@ -1,7 +1,7 @@
 // 戦闘画面の進め方（three を使わない部分）。画面の操作を指示として記録し、battle.js を進める。
 // 進め方はサーバーの run と同じ：そのコマの指示を当てる → 終わりか見る（時計0なら延長できるか）→ step。
 // 画面は指示を「押したその時の b.tick」で記録し、すぐ command する。次の step より前なので run と同じ順になる。
-import { createBattle, canDeploy, command, step, isOver, canExt, TICK_HZ } from './battle.js';
+import { createBattle, canDeploy, command, step, isOver, canExt, TICK_HZ, MAX_CMDS } from './battle.js';
 import { N, ENERGY } from './rules.js';
 
 const CK = ['jupiter', 'neptune', 'hayabusa'];
@@ -13,11 +13,14 @@ export function createFlow(snap, seed, army) {
   return { b: createBattle(snap, seed, army), cmds: [], phase: 'run', energy: 0 };
 }
 
+// サーバーは指示を先頭 MAX_CMDS 件しか読まない。超えて受け付けると画面とサーバーの結果がずれるので、
+// 画面側でも受け付けない。最後の1件は撤退のために空けておく（撤退が読まれないと、サーバーだけ続きを進めてしまう）
+const full = f => f.cmds.length >= MAX_CMDS - 1;
 const rec = (f, c) => { command(f.b, c); f.cmds.push(c); };
 
 // 戻り値：'ok' 置いた / 'bad' ここには置けない / 'none' 手持ちがない / 'full' 戦場がいっぱい / 'over' 進行中でない
 export function put(f, u, k) {
-  if (f.phase !== 'run' || isOver(f.b)) return 'over';
+  if (f.phase !== 'run' || isOver(f.b) || full(f)) return 'over';
   const l = f.b.left, troop = u === 'mars' || u === 'diana' || u === 'inf';
   if (troop ? !(l[u] > 0) : !(CK.includes(u) && l.cap === u)) return 'none';
   if (!canDeploy(f.b, u, k)) return 'bad';
@@ -30,14 +33,14 @@ export function put(f, u, k) {
 
 // 隊長がいる時だけ記録する（たどり着けない場所はサーバーと同じく battle.js が無視する）
 export function go(f, k) {
-  if (f.phase !== 'run' || isOver(f.b)) return 'over';
+  if (f.phase !== 'run' || isOver(f.b) || full(f)) return 'over';
   if (!f.b.units.some(u => u.side === 'atk' && CK.includes(u.u))) return 'none';
   rec(f, { c: f.b.tick, a: 'go', k });
   return 'ok';
 }
 
 export function quit(f) {
-  if (f.phase === 'run' && !isOver(f.b)) rec(f, { c: f.b.tick, a: 'quit' });
+  if (f.phase === 'run' && !isOver(f.b) && f.cmds.length < MAX_CMDS) rec(f, { c: f.b.tick, a: 'quit' });
   f.phase = 'over';
 }
 
@@ -54,6 +57,7 @@ export function advance(f, n) {
 // 延長（増援）：時計0のそのコマで ext を記録する
 export function ext(f) {
   if (f.phase !== 'ext') return false;
+  if (full(f)) { f.phase = 'over'; return false; }
   rec(f, { c: f.b.tick, a: 'ext' });
   f.phase = f.b.ext ? 'run' : 'over';
   return f.phase === 'run';
