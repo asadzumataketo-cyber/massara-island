@@ -2,7 +2,7 @@
 // 注意: 標準の平方根関数や三角関数は使わない（端末差で結果がずれないように整数だけで求める）
 // 座標は 1/100 タイル単位の整数。タイル k の中心は x=(k%N)*100+50, z=(k/N|0)*100+50。
 // 順序は配列の並びとタイル番号だけで決める（オブジェクトの鍵を順に回さない）。
-import { N, rng, isLand, nb } from './rules.js';
+import { N, rng, isLand, nb, cap, addLog, BD, RES } from './rules.js';
 
 export const TICK_HZ = 10;
 export const BATTLE_TICKS = 900;
@@ -337,4 +337,54 @@ export function run(snap, seed, army, cmds) {
     step(b);
   }
   return b;
+}
+
+// ---- 結果の計算と、最新の状態への反映 ----
+const zero = () => ({ mars: 0, diana: 0, inf: 0 });
+
+// 戦闘の結果。壊した割合は城壁を除く建物の最大hpに対する減った分（終わりの判定と同じく城壁は数えない）
+export function summary(b) {
+  let total = 0, lostHp = 0;
+  for (const o of b.blds) {
+    if (o.t === 'wall') continue;
+    total += o.max; lostHp += o.max - Math.max(0, o.hp);
+  }
+  const lost = zero(), defLost = zero(), used = { mars: 0, diana: 0, inf: 0, cap: null };
+  let capDown = false;
+  for (const u of b.units) if (u.side === 'atk') { if (CK.includes(u.u)) used.cap = u.u; else used[u.u]++; }
+  for (const f of b.fallen) {
+    if (f.side === 'def') { defLost[f.u]++; continue; }
+    if (CK.includes(f.u)) { capDown = true; used.cap = f.u; } else { lost[f.u]++; used[f.u]++; }
+  }
+  return { pct: total > 0 ? Math.floor(lostHp * 100 / total) : 0, lost, capDown, used, defLost };
+}
+
+// 最新の状態（写しではない）へ結果を当てる。trophies は増減の値（0未満の丸めは保存する側で行う）
+export function applyResult(attSt, defSt, sum, rnd, now, attName = '') {
+  const pct = sum.pct, win = pct >= 50;
+  const loot = { w: 0, s: 0, f: 0, i: 0 };
+  for (const r of ['w', 's', 'f', 'i']) {
+    const have = Math.max(0, Math.floor(defSt.r[r])), free = Math.max(0, Math.floor(cap(attSt) - attSt.r[r]));
+    loot[r] = Math.min(Math.floor(have * 30 * pct / 10000), have, free);
+    defSt.r[r] -= loot[r]; attSt.r[r] += loot[r];
+  }
+  let burnt = null;
+  if (win) {
+    const c = [];
+    defSt.blds.forEach((o, j) => { if (o.t !== 'hut' && o.t !== 'onsen') c.push(j); });
+    if (c.length) {
+      const j = c[Math.min(c.length - 1, Math.floor(rnd() * c.length))];
+      burnt = BD[defSt.blds[j].t].n;
+      defSt.blds.splice(j, 1);
+    }
+  }
+  for (const u of TK) {
+    attSt.troops[u] = Math.max(0, attSt.troops[u] - (sum.lost[u] || 0));
+    defSt.troops[u] = Math.max(0, defSt.troops[u] - ((sum.defLost && sum.defLost[u]) || 0));
+  }
+  if (sum.capDown) attSt.capRest = now + 10 * 60e3;
+  if (win) attSt.wins = (attSt.wins || 0) + 1;
+  const got = Object.keys(RES).filter(r => loot[r] > 0).map(r => RES[r] + loot[r]);
+  addLog(defSt, (attName || '誰か') + 'に攻め込まれた。建物の' + pct + '%を壊され、' + (got.length ? got.join('・') + 'を奪われた' : '何も奪われなかった') + (burnt ? '。' + burnt + 'が燃えて失われた' : ''), 1, now);
+  return { loot, burnt, trophies: win ? { att: 10, def: -8 } : { att: 0, def: 5 } };
 }
