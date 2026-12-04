@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>模型の確認（公開しない）</title>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#cfe6f2;font:14px/1.4 system-ui,sans-serif}
+#c{position:fixed;inset:0;width:100%;height:100%;display:block}
+#info{position:fixed;left:8px;top:8px;background:rgba(255,255,255,.9);padding:6px 10px;border-radius:8px;white-space:pre;font-variant-numeric:tabular-nums}
+.lab{position:fixed;transform:translateX(-50%);background:rgba(255,255,255,.85);padding:1px 6px;border-radius:6px;font-size:12px;white-space:nowrap;pointer-events:none}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="info">読み込み中…</div>
+<!-- 本番と同じく three r128 を CDN の通常スクリプトで読み、models.js は ES Modules で読む -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script type="module">
+import * as M from '../models.js';
+window.M = M;
+const q = new URLSearchParams(location.search);
+const mode = q.get('mode') || 'row';           // row＝横一列に並べて回す、army＝60体＋設備40を並べて描画回数を数える
+const still = q.has('still');                  // 撮影用に回転を止める
+const cv = document.getElementById('c');
+const R = new THREE.WebGLRenderer({ canvas: cv, antialias: true });
+R.setPixelRatio(1);
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0xcfe6f2);
+M.setupLook(R, scene);
+const cam = new THREE.PerspectiveCamera(30, 1, .1, 200);
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(80, 80), new THREE.MeshStandardMaterial({ color: new THREE.Color('#9cc46a').convertSRGBToLinear(), roughness: 1 }));
+ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
+
+const UNITS = ['mars', 'diana', 'inf', 'jupiter', 'neptune', 'hayabusa'];
+const EXTRA = ['scorpio', 'aquila', 'testudo', 'tower'];
+const make = k => UNITS.includes(k) ? M.unitModel(k) : k === 'murus' ? M.wallModel() : M.extraModel(k);
+const items = [];
+const parts = obj => obj.userData.parts;
+const meshes = obj => { let n = 0; obj.traverse(o => { if (o.isMesh) n++; }); return n; };
+
+if (mode === 'row') {
+  const keys = [...UNITS, 'murus', ...EXTRA];
+  keys.forEach((k, i) => {
+    const g = make(k); const row = i < 6 ? 0 : 1, col = i < 6 ? i : i - 6;
+    g.position.set((col - (row ? (keys.length - 7) / 2 : 2.5)) * (row ? 1.45 : 1.15), 0, row ? 1.2 : -1.0);
+    if (g.userData.fly) g.position.y = .35;
+    g.rotation.y = .5; scene.add(g); items.push({ k, g });
+  });
+  cam.position.set(0, 4.2, 9.6); cam.lookAt(0, .3, .1);
+} else {
+  // 60体（兵6種と追加の動く2種を順に）＋設備40（ムールスとスコルピオ）
+  const mov = [...UNITS, 'aquila', 'testudo'];
+  for (let i = 0; i < 60; i++) { const g = make(mov[i % mov.length]); g.position.set((i % 10) - 4.5, g.userData.fly ? .4 : 0, (i / 10 | 0) - 6); g.rotation.y = i; scene.add(g); items.push({ k: mov[i % mov.length], g }); }
+  for (let i = 0; i < 40; i++) { const k = i % 4 === 3 ? 'scorpio' : 'murus'; const g = make(k); g.position.set((i % 10) - 4.5, 0, (i / 10 | 0) + 1); scene.add(g); items.push({ k, g }); }
+  cam.position.set(0, 14, 13); cam.lookAt(0, 0, -1);
+}
+
+const labs = [];
+if (mode === 'row') items.forEach(({ k, g }) => { const d = document.createElement('div'); d.className = 'lab'; d.textContent = `${k} 部品${parts(g)} / Mesh${meshes(g)}`; document.body.appendChild(d); labs.push([d, g]); });
+function size() { const w = innerWidth, h = innerHeight; R.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); }
+size(); addEventListener('resize', size);
+const v = new THREE.Vector3();
+let frames = 0;
+function loop(t) {
+  if (!still) items.forEach(({ g }) => { if (mode === 'row') g.rotation.y = .5 + t / 2500; });
+  R.render(scene, cam); frames++;
+  labs.forEach(([d, g]) => { v.set(g.position.x, g.position.y - .12, g.position.z).project(cam); d.style.left = (v.x + 1) / 2 * innerWidth + 'px'; d.style.top = (1 - v.y) / 2 * innerHeight + 'px'; });
+  const calls = R.info.render.calls;
+  document.getElementById('info').textContent = mode === 'row'
+    ? '全模型（6体＋ムールス＋追加4種）\n' + items.map(({ k, g }) => `${k}: 部品${parts(g)} Mesh${meshes(g)}`).join('\n')
+    : `60体＋設備40 の描画回数 renderer.info.render.calls = ${calls}（目標 300 未満）`;
+  window.__calls = calls; window.__frames = frames;
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+window.__ready = true;
+</script>
+</body>
+</html>

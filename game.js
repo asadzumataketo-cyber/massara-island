@@ -1,5 +1,6 @@
 // まっさら島 画面側。判定はすべてサーバー（Supabase Edge Function）が行い、ここは表示と操作だけ。
 import * as G from './rules.js';
+import { L, box, cone, cyl } from './models.js';
 const API = 'https://ybotqkapbsfkkrlibkyh.supabase.co/functions/v1/island';
 const KEY = 'sb_publishable_YSSWOpuQNVV9-xXUHf8-bw_LpA8jzws';
 const CRED = 'massara-cred-v1', SEEN = 'massara-seen-v1';
@@ -35,7 +36,6 @@ const ctr = new THREE.OrbitControls(cam, cv); ctr.enableDamping = true; ctr.maxP
 scene.add(new THREE.HemisphereLight(0xeaf6ff, 0x58704a, .72));
 const sun = new THREE.DirectionalLight(0xfff0d6, .95); sun.position.set(-14, 26, 12); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
 Object.assign(sun.shadow.camera, { left: -16, right: 16, top: 16, bottom: -16, near: 1, far: 70 }); scene.add(sun);
-const L = c => new THREE.MeshLambertMaterial({ color: c });
 const P = k => [k % N - C0, (k / N | 0) - C0];
 const sea = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), L(0x3d9cd0)); sea.rotation.x = -Math.PI / 2; sea.position.y = -.42; scene.add(sea);
 const tileM = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial({ color: 0xffffff }), N * N); tileM.receiveShadow = true; scene.add(tileM);
@@ -53,9 +53,6 @@ function paintTiles() {
   }
   tileM.instanceMatrix.needsUpdate = true; tileM.instanceColor.needsUpdate = true;
 }
-const box = (w, h, d, c, x = 0, y = 0, z = 0) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), L(c)); m.position.set(x, y + h / 2, z); m.castShadow = m.receiveShadow = true; return m; };
-const cone = (r, h, c, x = 0, y = 0, z = 0, s = 6) => { const m = new THREE.Mesh(new THREE.ConeGeometry(r, h, s), L(c)); m.position.set(x, y + h / 2, z); m.castShadow = true; return m; };
-const cyl = (r, h, c, x = 0, y = 0, z = 0, s = 8) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, s), L(c)); m.position.set(x, y + h / 2, z); m.castShadow = true; return m; };
 const hash = i => { const x = Math.sin(i * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
 const rockG = new THREE.DodecahedronGeometry(.32, 0);
 const nodeO = new Array(N * N).fill(null), nodeKey = new Array(N * N).fill('');
