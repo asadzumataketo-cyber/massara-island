@@ -188,3 +188,15 @@ docs/spec/events.md に、後で作るイベントとデイリーミッション
 - それぞれ: 遊び方、報酬、表の形（列）、サーバーの action、画面に必要なもの、ずるへの対策。
 - 報酬はアウルムと素材だけ（本物のお金は扱わない）。
 ```
+
+## C10 スマホ用の仕上げ PWA（Codex。C7 と同時に進めてよい）
+
+```
+ブランチ chatgpt/C10 で、ブラウザ版をスマホのホーム画面に入れて遊べるようにしてください（iPhone アプリが出るまでの間と、Android 向け）。
+
+- manifest.webmanifest: name「レギオニス・アイランド」、short_name「レギオニス」、display standalone、orientation portrait、背景と theme の色は濃紺 #14213d。アイコンは assets/ui/ にある仮の絵から 192/512 と maskable を作るスクリプト（scripts/icons.mjs）。
+- sw.js（サービスワーカー）: 画面のファイルと assets を先に保存し、サーバー（supabase の URL）への通信は保存しない。版の番号を1か所で変えれば古い保存が消える。
+- index.html への追記（<link rel="manifest">、apple-touch-icon、meta theme-color、sw の登録）は最小限の行だけにして、どこに何行足すかを report に書く（index.html は Claude が触っている最中なので、ぶつからないよう差分は小さく）。
+- 画面を見ていない時は 3D の描画を止める（document.hidden）省電力の関数を power.js に作り、game.js から呼ぶ1行を report に書く（game.js は直さない）。
+- テスト: manifest の必須項目、sw の保存リストに tests/ や supabase/ が入っていないこと。
+```
