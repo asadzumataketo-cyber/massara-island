@@ -137,8 +137,9 @@ export function settle(st, T, now, rnd) {
     const ws = workers(st);
     for (const i of ws) {
       const d = BD[st.blds[i].t];
-      if (d.job === 'army') { // 兵舎ごとに育ち具合 b.p を持ち、b.train の兵を育てる
+      if (d.job === 'army') { // ボット島（st.bot）は兵を増やさない。兵舎ごとに育ち具合 b.p を持ち、b.train の兵を育てる
         const b = st.blds[i], tr = TROOPS[b.train] || TROOPS.mars, key = TROOPS[b.train] ? b.train : 'mars';
+        if (st.bot) continue;
         b.p = (b.p || 0) + m / tr.mins;
         while (b.p >= 1 - 1e-9) { b.p -= 1; if (can(st, tr.cost)) { pay(st, tr.cost); st.troops[key]++; } }
       } else st.r[d.job] = Math.min(C, st.r[d.job] + d.rate * m);

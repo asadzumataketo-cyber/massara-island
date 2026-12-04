@@ -204,3 +204,19 @@ test('戦闘シミュレーション：弱い島から強い島まで、止ま�
 test('戦闘シミュレーション：30島すべてで例外なく終わる', () => {
   for (const bot of bots) assert.ok(isOver(attack(bot, 777)), bot.name);
 });
+
+test('ボット島は時間が進んでも兵が増えない（本物の島は増える）', () => {
+  const T8 = 8 * 60 * 60e3;
+  for (const bot of bots) {
+    const st = clone(bot.st), T = G.genIsland(st.seed), v0 = st.v.length, t0 = G.total(st);
+    G.settle(st, T, st.last + T8, () => .99); // 事件の起きない乱数
+    assert.deepEqual(st.troops, bot.st.troops, bot.name + ' の兵が増えた');
+    for (const r of ['w', 's', 'f', 'i']) assert.ok(st.r[r] >= 0 && st.r[r] <= G.cap(st), bot.name);
+    const dv = st.v.length - v0; // 総合力の増えは、村人が増えた分（1人5＋防衛の端数）だけ
+    assert.ok(G.total(st) - t0 >= 0 && G.total(st) - t0 <= 5 * dv + Math.ceil(.3 * dv) + 1, bot.name + ' の総合力が村人以外で動いた');
+  }
+  // 対照：印を外した同じ島は、兵舎があれば兵が増える
+  const b = bots.find(x => G.count(x.st, 'barracks') && G.army(x.st) > 20), st = clone(b.st); delete st.bot;
+  G.settle(st, G.genIsland(st.seed), st.last + T8, () => .99);
+  assert.ok(G.army(st) > G.army(b.st), '対照が増えない');
+});
