@@ -73,6 +73,7 @@ function run({ f, st, call, scene, cam, ctr, name, toast, unhook, done }) {
   const world = new T3.Group();
   const add = (o, parent = world) => { o.traverse(c => c.layers.set(LAYER)); parent.add(o); return o; };
   const O = new T3.Object3D(), col = new T3.Color();
+  const lin = c => new T3.Color(c).convertSRGBToLinear(); // 描画器は sRGB 出力（setupLook）。書いた色のまま見えるよう線形で渡す
 
   /* ---------- カメラと光 ---------- */
   const keep = { pos: cam.position.clone(), tgt: ctr.target.clone(), mask: cam.layers.mask, lights: [] };
@@ -82,9 +83,9 @@ function run({ f, st, call, scene, cam, ctr, name, toast, unhook, done }) {
   scene.add(world);
 
   /* ---------- 地形・海・木と岩 ---------- */
-  const sea = add(new T3.Mesh(mine(new T3.PlaneGeometry(400, 400)), mine(new T3.MeshLambertMaterial({ color: 0x3d9cd0 }))));
+  const sea = add(new T3.Mesh(mine(new T3.PlaneGeometry(400, 400)), mine(new T3.MeshLambertMaterial({ color: lin(0x3d9cd0) }))));
   sea.rotation.x = -Math.PI / 2; sea.position.y = -.42;
-  const tiles = add(new T3.InstancedMesh(mine(new T3.BoxGeometry(1, 1, 1)), mine(new T3.MeshLambertMaterial({ color: 0xffffff })), N * N));
+  const tiles = add(new T3.InstancedMesh(mine(new T3.BoxGeometry(1, 1, 1)), mine(new T3.MeshLambertMaterial({ color: lin(0xffffff) })), N * N));
   tiles.receiveShadow = true; paintTiles(tiles, T);
   const hasB = new Set(b.blds.map(o => o.k));
   const inst = (geo, mat, list, fn) => {
@@ -97,11 +98,11 @@ function run({ f, st, call, scene, cam, ctr, name, toast, unhook, done }) {
   const forest = [], rocks = [];
   for (let k = 0; k < N * N; k++) { if (hasB.has(k)) continue; if (T[k] === 'forest') forest.push(k); else if (T[k] === 'rock' || T[k] === 'ore') rocks.push(k); }
   const tree = (h, y) => k => { const [x, z] = P(k), s = .8 + rnd(k) * .3; O.position.set(x + (rnd(k + 9) - .5) * .2, y * s, z + (rnd(k + 3) - .5) * .2); O.scale.set(s, s, s); O.rotation.set(0, rnd(k) * 6, 0); };
-  inst(new T3.CylinderGeometry(.07, .07, .3, 6).translate(0, .15, 0), new T3.MeshLambertMaterial({ color: 0x7a5233 }), forest, tree(0, 0));
-  inst(new T3.ConeGeometry(.3, .62, 7).translate(0, .31, 0), new T3.MeshLambertMaterial({ color: 0x2f8a46 }), forest, tree(0, .22));
-  inst(new T3.ConeGeometry(.22, .5, 7).translate(0, .25, 0), new T3.MeshLambertMaterial({ color: 0x3aa257 }), forest, tree(0, .6));
-  const rockM = inst(new T3.DodecahedronGeometry(.3, 0), new T3.MeshLambertMaterial({ color: 0xffffff }), rocks, k => { const [x, z] = P(k), s = .8 + rnd(k) * .5; O.position.set(x, .1 * s, z); O.scale.set(s, s * .75, s); O.rotation.set(rnd(k) * 3, rnd(k + 1) * 6, 0); });
-  rocks.forEach((k, i) => rockM.setColorAt(i, col.set(T[k] === 'ore' ? '#6d6460' : '#9a9e9f')));
+  inst(new T3.CylinderGeometry(.07, .07, .3, 6).translate(0, .15, 0), new T3.MeshLambertMaterial({ color: lin(0x7a5233) }), forest, tree(0, 0));
+  inst(new T3.ConeGeometry(.3, .62, 7).translate(0, .31, 0), new T3.MeshLambertMaterial({ color: lin(0x2f8a46) }), forest, tree(0, .22));
+  inst(new T3.ConeGeometry(.22, .5, 7).translate(0, .25, 0), new T3.MeshLambertMaterial({ color: lin(0x3aa257) }), forest, tree(0, .6));
+  const rockM = inst(new T3.DodecahedronGeometry(.3, 0), new T3.MeshLambertMaterial({ color: lin(0xffffff) }), rocks, k => { const [x, z] = P(k), s = .8 + rnd(k) * .5; O.position.set(x, .1 * s, z); O.scale.set(s, s * .75, s); O.rotation.set(rnd(k) * 3, rnd(k + 1) * 6, 0); });
+  rocks.forEach((k, i) => rockM.setColorAt(i, col.set(T[k] === 'ore' ? '#6d6460' : '#9a9e9f').convertSRGBToLinear()));
   if (rocks.length) rockM.instanceColor.needsUpdate = true;
 
   /* ---------- 建物：島の描き方をそのまま使い、部品を1つにまとめて描画回数を減らす ---------- */
@@ -136,7 +137,7 @@ function run({ f, st, call, scene, cam, ctr, name, toast, unhook, done }) {
     else {
       const g = bldModel({ t: o.t, k: o.k });
       if (!g.children.length) { // 島の描き方に無い建物（フルメンなど）：真鍮の帽子をかぶった石の台
-        const BX = (w, h, d, c, y) => { const x = new T3.Mesh(new T3.BoxGeometry(w, h, d), new T3.MeshLambertMaterial({ color: c })); x.position.y = y + h / 2; g.add(x); };
+        const BX = (w, h, d, c, y) => { const x = new T3.Mesh(new T3.BoxGeometry(w, h, d), new T3.MeshLambertMaterial({ color: lin(c) })); x.position.y = y + h / 2; g.add(x); };
         BX(.6, .4, .6, '#a9a398', 0); BX(.42, .25, .42, '#c9a75c', .4); BX(.12, .3, .12, '#f0d98c', .65);
       }
       m = merged(g);
@@ -146,16 +147,16 @@ function run({ f, st, call, scene, cam, ctr, name, toast, unhook, done }) {
     add(m);
     return { m, y: m.scale.y, shake: 0, dead: false };
   });
-  const rubble = add(new T3.InstancedMesh(mine(new T3.DodecahedronGeometry(.16, 0)), mine(new T3.MeshLambertMaterial({ color: 0x6f675e })), Math.max(1, b.blds.length * 3)));
+  const rubble = add(new T3.InstancedMesh(mine(new T3.DodecahedronGeometry(.16, 0)), mine(new T3.MeshLambertMaterial({ color: lin(0x6f675e) })), Math.max(1, b.blds.length * 3)));
   rubble.count = 0; rubble.castShadow = true;
 
   /* ---------- 兵：模型の複製。足元に味方（赤い布）と守り（紺）の輪 ---------- */
   const UV = new Map();
-  const ring = add(new T3.InstancedMesh(mine(new T3.RingGeometry(.2, .27, 20).rotateX(-Math.PI / 2)), mine(new T3.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: .85, depthWrite: false })), 100));
+  const ring = add(new T3.InstancedMesh(mine(new T3.RingGeometry(.2, .27, 20).rotateX(-Math.PI / 2)), mine(new T3.MeshBasicMaterial({ color: lin(0xffffff), transparent: true, opacity: .85, depthWrite: false })), 100));
   ring.frustumCulled = false; ring.count = 0;
   const BAR = 160;
-  const barBg = add(new T3.InstancedMesh(mine(new T3.PlaneGeometry(1, .07).translate(.5, 0, 0)), mine(new T3.MeshBasicMaterial({ color: 0x1f2d52, depthTest: false, transparent: true })), BAR));
-  const barFg = add(new T3.InstancedMesh(mine(new T3.PlaneGeometry(1, .07).translate(.5, 0, 0)), mine(new T3.MeshBasicMaterial({ color: 0xffffff, depthTest: false, transparent: true })), BAR));
+  const barBg = add(new T3.InstancedMesh(mine(new T3.PlaneGeometry(1, .07).translate(.5, 0, 0)), mine(new T3.MeshBasicMaterial({ color: lin(0x1f2d52), depthTest: false, transparent: true })), BAR));
+  const barFg = add(new T3.InstancedMesh(mine(new T3.PlaneGeometry(1, .07).translate(.5, 0, 0)), mine(new T3.MeshBasicMaterial({ color: lin(0xffffff), depthTest: false, transparent: true })), BAR));
   barBg.frustumCulled = barFg.frustumCulled = false; barBg.renderOrder = 10; barFg.renderOrder = 11; barBg.count = barFg.count = 0;
   const groundY = (x, z) => { const k = Math.min(N - 1, Math.max(0, z / 100 | 0)) * N + Math.min(N - 1, Math.max(0, x / 100 | 0)); return isLand(T[k]) ? 0 : -.36; };
   function unitView(u) {
@@ -177,15 +178,15 @@ function run({ f, st, call, scene, cam, ctr, name, toast, unhook, done }) {
   const spawn = (p, o) => { const s = p.it[p.i]; p.i = (p.i + 1) % p.it.length; Object.assign(s, o, { age: 0 }); };
   const boltGeo = (() => { const g = new T3.Group(); let x = 0; for (let i = 0; i < 5; i++) { const nx = (Math.random() - .5) * .5, s = new T3.Mesh(new T3.BoxGeometry(.07, .9, .07)); s.position.set((x + nx) / 2, 4 - i * .8 - .4, 0); s.rotation.z = Math.atan2(nx - x, .8) * -1; g.add(s); x = nx; } g.updateMatrixWorld(true); const pos = []; g.traverse(m => { if (m.isMesh) { const q = m.geometry.toNonIndexed(); q.applyMatrix4(m.matrixWorld); pos.push(...q.attributes.position.array); q.dispose(); m.geometry.dispose(); } }); const out = new T3.BufferGeometry(); out.setAttribute('position', new T3.Float32BufferAttribute(pos, 3)); return out; })();
   const FX = {
-    spark: pool(new T3.OctahedronGeometry(.07), new T3.MeshBasicMaterial({ color: 0xfff3b0 }), 64),
-    boom: pool(new T3.IcosahedronGeometry(.3, 1), new T3.MeshBasicMaterial({ color: 0xffa040 }), 16),
-    smoke: pool(new T3.IcosahedronGeometry(.25, 1), new T3.MeshLambertMaterial({ color: 0x8a8580 }), 32),
-    bolt: pool(boltGeo, new T3.MeshBasicMaterial({ color: 0xfff8c8 }), 8),
-    bird: pool(new T3.SphereGeometry(.07, 8, 6), new T3.MeshLambertMaterial({ color: 0x4f8fe0 }), 8)
+    spark: pool(new T3.OctahedronGeometry(.07), new T3.MeshBasicMaterial({ color: lin(0xfff3b0) }), 64),
+    boom: pool(new T3.IcosahedronGeometry(.3, 1), new T3.MeshBasicMaterial({ color: lin(0xffa040) }), 16),
+    smoke: pool(new T3.IcosahedronGeometry(.25, 1), new T3.MeshLambertMaterial({ color: lin(0x8a8580) }), 32),
+    bolt: pool(boltGeo, new T3.MeshBasicMaterial({ color: lin(0xfff8c8) }), 8),
+    bird: pool(new T3.SphereGeometry(.07, 8, 6), new T3.MeshLambertMaterial({ color: lin(0x4f8fe0) }), 8)
   };
-  const marker = add(new T3.Mesh(mine(new T3.RingGeometry(.3, .4, 28).rotateX(-Math.PI / 2)), mine(new T3.MeshBasicMaterial({ color: 0xf0d98c, transparent: true, depthWrite: false }))));
+  const marker = add(new T3.Mesh(mine(new T3.RingGeometry(.3, .4, 28).rotateX(-Math.PI / 2)), mine(new T3.MeshBasicMaterial({ color: lin(0xf0d98c), transparent: true, depthWrite: false }))));
   marker.visible = false; let markT = 0;
-  const glow = add(new T3.InstancedMesh(mine(new T3.PlaneGeometry(.92, .92).rotateX(-Math.PI / 2)), mine(new T3.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: .5, depthWrite: false })), N * N));
+  const glow = add(new T3.InstancedMesh(mine(new T3.PlaneGeometry(.92, .92).rotateX(-Math.PI / 2)), mine(new T3.MeshBasicMaterial({ color: lin(0xffffff), transparent: true, opacity: .5, depthWrite: false })), N * N));
   glow.count = 0; glow.frustumCulled = false;
 
   /* ---------- 吹き出し（癖が出た時の一言） ---------- */
@@ -239,7 +240,7 @@ function run({ f, st, call, scene, cam, ctr, name, toast, unhook, done }) {
     if (key === glowKey) return; glowKey = key;
     if (!key) { glow.count = 0; return; }
     const ks = deployTiles(b, sel), mv = UNIT[sel].move;
-    glow.material.color.set(mv === 'sea' ? '#bff3ff' : mv === 'air' ? '#fff6d0' : '#ffd34d');
+    glow.material.color.set(mv === 'sea' ? '#bff3ff' : mv === 'air' ? '#fff6d0' : '#ffd34d').convertSRGBToLinear();
     ks.forEach((k, i) => { const [x, z] = P(k); O.position.set(x, isLand(T[k]) ? .012 : -.38, z); O.scale.set(1, 1, 1); O.rotation.set(0, 0, 0); O.updateMatrix(); glow.setMatrixAt(i, O.matrix); });
     glow.count = ks.length; glow.instanceMatrix.needsUpdate = true;
   }
@@ -377,7 +378,7 @@ function run({ f, st, call, scene, cam, ctr, name, toast, unhook, done }) {
       v.m.position.set(W(x), by + Math.max(0, v.punch) * .5, W(z));
       if (moving) v.m.rotation.y = Math.atan2(dx, dz);
       if (v.mat) { v.hit = Math.max(0, v.hit - dt); v.mat.emissive.setScalar(v.hit > 0 ? .9 : 0); }
-      if (ri < 100) { O.position.set(W(x), (air ? groundY(x, z) : by) + .02, W(z)); O.rotation.set(0, 0, 0); O.scale.setScalar(v.cap ? 1.5 : 1); O.updateMatrix(); ring.setMatrixAt(ri, O.matrix); ring.setColorAt(ri, col.set(u.side === 'atk' ? (v.cap ? '#f0d98c' : '#d8473f') : '#2c4277')); ri++; }
+      if (ri < 100) { O.position.set(W(x), (air ? groundY(x, z) : by) + .02, W(z)); O.rotation.set(0, 0, 0); O.scale.setScalar(v.cap ? 1.5 : 1); O.updateMatrix(); ring.setMatrixAt(ri, O.matrix); ring.setColorAt(ri, col.set(u.side === 'atk' ? (v.cap ? '#f0d98c' : '#d8473f') : '#2c4277').convertSRGBToLinear()); ri++; }
       const max = UNIT[u.u].hp;
       if (u.hp < max && bi < BAR) bar(bi++, W(x), by + (v.cap ? .95 : .75), W(z), .5, u.hp / max, u.side === 'atk' ? '#7fd06a' : '#e2574c', right);
     }
@@ -407,7 +408,7 @@ function run({ f, st, call, scene, cam, ctr, name, toast, unhook, done }) {
     O.rotation.set(0, 0, 0); O.quaternion.copy(cam.quaternion);
     O.position.set(x - right.x * w / 2, y - right.y * w / 2, z - right.z * w / 2);
     O.scale.set(w, 1, 1); O.updateMatrix(); barBg.setMatrixAt(i, O.matrix);
-    O.scale.set(Math.max(.001, w * r), 1, 1); O.updateMatrix(); barFg.setMatrixAt(i, O.matrix); barFg.setColorAt(i, col.set(c));
+    O.scale.set(Math.max(.001, w * r), 1, 1); O.updateMatrix(); barFg.setMatrixAt(i, O.matrix); barFg.setColorAt(i, col.set(c).convertSRGBToLinear());
   }
   function tickPool(p, dt, fn) {
     let any = false;

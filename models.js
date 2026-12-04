@@ -5,7 +5,8 @@ import { N, C0, nb } from './rules.js';
 const T = globalThis.THREE;
 
 /* ---------- 島の建物用（game.js から移した。見た目は変えない） ---------- */
-export const L = c => new T.MeshLambertMaterial({ color: c });
+// 色は sRGB で書き、線形に直して材質へ渡す（描画器は setupLook で sRGB 出力。こうすると書いた色のまま見える）
+export const L = c => new T.MeshLambertMaterial({ color: new T.Color(c).convertSRGBToLinear() });
 export const box = (w, h, d, c, x = 0, y = 0, z = 0) => { const m = new T.Mesh(new T.BoxGeometry(w, h, d), L(c)); m.position.set(x, y + h / 2, z); m.castShadow = m.receiveShadow = true; return m; };
 export const cone = (r, h, c, x = 0, y = 0, z = 0, s = 6) => { const m = new T.Mesh(new T.ConeGeometry(r, h, s), L(c)); m.position.set(x, y + h / 2, z); m.castShadow = true; return m; };
 export const cyl = (r, h, c, x = 0, y = 0, z = 0, s = 8) => { const m = new T.Mesh(new T.CylinderGeometry(r, r, h, s), L(c)); m.position.set(x, y + h / 2, z); m.castShadow = true; return m; };
@@ -14,7 +15,7 @@ export const cyl = (r, h, c, x = 0, y = 0, z = 0, s = 8) => { const m = new T.Me
 /* ---------- 島の地形と建物（game.js から移した。戦闘画面でも同じ描き方を使う。見た目は変えない） ---------- */
 const P = k => [k % N - C0, (k / N | 0) - C0];
 const hash = i => { const x = Math.sin(i * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
-const O = new T.Object3D(), col = new T.Color(), fogC = new T.Color(0x6c7f8c);
+const O = new T.Object3D(), col = new T.Color(), fogC = new T.Color(0x6c7f8c).convertSRGBToLinear();
 // mesh：N*N 個の InstancedMesh、TT：地形の配列、dim(k)：暗くするタイル（自分の島の霧の外）
 export function paintTiles(mesh, TT, dim = () => false) {
   for (let k = 0; k < N * N; k++) {
@@ -23,7 +24,7 @@ export function paintTiles(mesh, TT, dim = () => false) {
     else if (ty === 'water') { h = .2; y = -.45; c = '#4fb3df'; }
     else { const shore = nb(k).some(j => TT[j] === 'sea'); c = shore ? '#ead9a3' : ((k % N + (k / N | 0)) % 2 ? '#93cd6c' : '#8ac663'); if (ty === 'rock' || ty === 'ore') c = '#a9b38f'; }
     O.position.set(x, y, z); O.scale.set(1, h, 1); O.updateMatrix(); mesh.setMatrixAt(k, O.matrix);
-    col.set(c); if (ty !== 'sea' && dim(k)) col.multiplyScalar(.5).lerp(fogC, .35); mesh.setColorAt(k, col);
+    col.set(c).convertSRGBToLinear(); if (ty !== 'sea' && dim(k)) col.multiplyScalar(.5).lerp(fogC, .35); mesh.setColorAt(k, col);
   }
   mesh.instanceMatrix.needsUpdate = true; mesh.instanceColor.needsUpdate = true;
 }
@@ -46,7 +47,7 @@ export function bldModel(b) {
   if (t === 'barracks') { g.add(box(.85, .45, .65, '#b9a48a')); g.add(box(.9, .07, .7, '#8e2f2f', 0, .45)); g.add(cyl(.02, .8, '#555', .38, .45, .28)); g.add(box(.25, .14, .02, '#d9443a', .51, 1.05, .28)); }
   const [x, z] = P(b.k); g.position.set(x, 0, z); g.rotation.y = (hash(b.k) * 4 | 0) * Math.PI / 2; g.userData.k = b.k; return g;
 }
-/* ---------- 光と影（game.js での呼び出しは Task 8） ---------- */
+/* ---------- 光と影（game.js が島の描画器に使う） ---------- */
 export function setupLook(renderer, scene) {
   renderer.toneMapping = T.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 0.9;

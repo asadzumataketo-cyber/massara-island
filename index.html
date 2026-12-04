@@ -294,9 +294,10 @@ button.cell:active{background:rgba(240,217,140,.16)}
 .setrow{display:flex;align-items:center;gap:10px;min-height:48px;padding:6px 12px;border-radius:12px;background:rgba(255,255,255,.55);border:1px solid rgba(201,167,92,.6)}
 .setrow span{flex:1;font-weight:800}
 .setrow small{color:var(--ink2);font-size:12px}
-.sw{position:relative;width:52px;height:30px;border-radius:15px;border:2px solid var(--brass);background:#d9d2c5}
-.sw::after{content:"";position:absolute;top:2px;left:2px;width:22px;height:22px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.3)}
-.sw[aria-checked=true]{background:var(--navy2)}.sw[aria-checked=true]::after{left:24px}
+.sw{position:relative;width:56px;height:44px;border:0;background:none;padding:0}
+.sw::before{content:"";position:absolute;left:2px;right:2px;top:7px;height:30px;border-radius:15px;border:2px solid var(--brass);background:#d9d2c5;box-sizing:border-box}
+.sw::after{content:"";position:absolute;top:11px;left:6px;width:22px;height:22px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.3)}
+.sw[aria-checked=true]::before{background:var(--navy2)}.sw[aria-checked=true]::after{left:28px}
 .sw:disabled{opacity:.5}
 .promo{display:grid;grid-template-columns:1fr auto;gap:8px}
 .promo .btn{width:auto}
@@ -320,6 +321,7 @@ button.cell:active{background:rgba(240,217,140,.16)}
 .dlg .bs{display:flex;gap:8px}
 .dlg .bs .btn{flex:1}
 .dlg .short{display:grid;gap:6px;margin:0 0 12px}
+.dlg h2.rib{font-size:19px;white-space:normal;text-align:center;line-height:1.35}
 
 /* ---------- 横持ち・パソコン幅 ---------- */
 @media (orientation:landscape) and (max-height:520px){
