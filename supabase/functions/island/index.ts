@@ -1,6 +1,7 @@
 // まっさら島 サーバー。すべての判定はここで行う（画面側は表示だけ）。
 import { createClient } from 'jsr:@supabase/supabase-js@2';
 import * as G from './rules.js';
+import * as B from './battle.js';
 
 const sb = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });
 const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
@@ -13,10 +14,12 @@ async function sha(s: string) { const b = await crypto.subtle.digest('SHA-256', 
 const cleanName = (s: unknown) => String(s || '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 12);
 const iso = (ms: number) => new Date(ms).toISOString();
 
-type Row = { id: string; name: string; st: any; ver: number; trophies: number; shield_until: string; secret_hash?: string };
+type Row = { id: string; name: string; st: any; ver: number; trophies: number; shield_until: string; battle_until?: string | null; secret_hash?: string };
 async function load(id: string): Promise<Row> {
-  const { data, error } = await sb.from('isl_players').select('id,name,st,ver,trophies,shield_until,secret_hash').eq('id', id).maybeSingle();
-  if (error) throw error; if (!data) fail('プレイヤーが見つかりません'); return data as Row;
+  const { data, error } = await sb.from('isl_players').select('id,name,st,ver,trophies,shield_until,battle_until,secret_hash').eq('id', id).maybeSingle();
+  if (error) throw error; if (!data) fail('プレイヤーが見つかりません');
+  G.migrate((data as Row).st); // 古い保存データ（army など）を今の形に
+  return data as Row;
 }
 async function saveRow(row: Row, extra: Record<string, unknown> = {}) {
   const { data, error } = await sb.from('isl_players').update({ st: row.st, ver: row.ver + 1, trophies: row.trophies, power: G.power(row.st), last_seen: iso(Date.now()), ...extra })
@@ -25,7 +28,7 @@ async function saveRow(row: Row, extra: Record<string, unknown> = {}) {
 }
 function view(row: Row) {
   const st = row.st, now = Date.now();
-  return { id: row.id, name: row.name, st, now, rates: G.rates(st), cap: G.cap(st), homes: G.homes(st), def: G.defense(st), workers: G.workers(st), trophies: row.trophies, shield: Math.max(0, Date.parse(row.shield_until) - now) };
+  return { id: row.id, name: row.name, st, now, rates: G.rates(st), cap: G.cap(st), homes: G.homes(st), def: G.defense(st), workers: G.workers(st), trophies: row.trophies, shield: Math.max(0, Date.parse(row.shield_until) - now), troops: st.troops, captain: st.captain, capRest: st.capRest, g0: st.g0 };
 }
 // 自分の島を読み込み→時間を進める→処理→保存（競合したらやり直し）
 async function mine(id: string, secret: string, fn: (st: any, T: string[], now: number, row: Row) => unknown) {
@@ -46,6 +49,10 @@ function burn(st: any, rnd = Math.random) {
   if (!idx.length) return null;
   const i = idx[rnd() * idx.length | 0]; const b = st.blds.splice(i, 1)[0]; return G.BD[b.t].n;
 }
+// 兵を n 人減らす（mars → inf → diana の順）。古い raid 用
+function lose(st: any, n: number) {
+  for (const u of ['mars', 'inf', 'diana']) { const k = Math.min(n, st.troops[u]); st.troops[u] -= k; n -= k; }
+}
 
 // 対戦：相手と自分の両方を更新
 async function attack(id: string, secret: string, to: string, kind: 'scout' | 'spy' | 'raid') {
@@ -63,7 +70,7 @@ async function attack(id: string, secret: string, to: string, kind: 'scout' | 's
     if (kind === 'scout') {
       if (!G.can(A, G.COST.scout)) fail('食料が5必要です');
       G.pay(A, G.COST.scout); A.cd[key] = now + 60e3; A.scout[to] = now + 15 * 60e3;
-      res = { kind, ok: true, name: d.name, r: Object.fromEntries(Object.entries(D.r).map(([k, v]) => [k, Math.floor(v as number)])), army: D.army || 0, towers: G.count(D, 'tower'), hideouts: G.count(D, 'hideout'), villagers: D.v.length, def: G.defense(D), blds: D.blds.length };
+      res = { kind, ok: true, name: d.name, r: Object.fromEntries(Object.entries(D.r).map(([k, v]) => [k, Math.floor(v as number)])), army: G.army(D), towers: G.count(D, 'tower'), hideouts: G.count(D, 'hideout'), villagers: D.v.length, def: G.defense(D), blds: D.blds.length };
       if (G.count(D, 'tower') && Math.random() < .3) dmsg.push(['見張りが怪しい影を見た。' + a.name + 'に偵察されたかも', true]);
     }
     if (kind === 'spy') {
@@ -87,20 +94,20 @@ async function attack(id: string, secret: string, to: string, kind: 'scout' | 's
       }
     }
     if (kind === 'raid') {
-      const army = A.army || 0; if (army < 1) fail('兵がいません。兵舎で育てよう');
+      const army = G.army(A), dArmy = G.army(D); if (army < 1) fail('兵がいません。兵舎で育てよう');
       A.cd[key] = now + 10 * 60e3;
-      const pw = army * 2 + Math.random() * army, dv = G.count(D, 'tower') * 4 + (D.army || 0) * 1.5 + D.v.length * .3 + Math.random() * 3;
+      const pw = army * 2 + Math.random() * army, dv = G.count(D, 'tower') * 4 + dArmy * 1.5 + D.v.length * .3 + Math.random() * 3;
       const ok = pw > dv;
       if (ok) {
         const loot: Record<string, number> = {};
         for (const r of ['w', 's', 'f', 'i']) { const n = Math.floor(Math.min(D.r[r] * .3, roomFor(A, r))); if (n > 0) { D.r[r] -= n; A.r[r] += n; loot[r] = n; } }
         const burnt = burn(D);
-        const lost = Math.ceil(army * .2); A.army = army - lost; D.army = Math.floor((D.army || 0) / 2);
+        const lost = Math.ceil(army * .2); lose(A, lost); lose(D, dArmy - Math.floor(dArmy / 2));
         A.wins = (A.wins || 0) + 1; a.trophies += 10; d.trophies = Math.max(0, d.trophies - 8);
         res = { kind, ok, loot, burnt, lost, pw: Math.round(pw), dv: Math.round(dv) };
         dmsg.push([a.name + 'に略奪された！ ' + Object.entries(loot).map(([r, n]) => G.RES[r] + n).join('・') + (Object.keys(loot).length ? 'を奪われた' : '…何も取られなかった') + (burnt ? '。' + burnt + 'も壊された' : '') + '。1時間は保護されます', true]);
       } else {
-        const lost = Math.ceil(army * .6); A.army = army - lost; D.army = Math.max(0, (D.army || 0) - Math.ceil((D.army || 0) * .2)); d.trophies += 5;
+        const lost = Math.ceil(army * .6); lose(A, lost); lose(D, Math.ceil(dArmy * .2)); d.trophies += 5;
         res = { kind, ok, lost, pw: Math.round(pw), dv: Math.round(dv) };
         dmsg.push([a.name + 'の略奪を返り討ちにした！ トロフィー+5', false]);
       }
@@ -113,7 +120,7 @@ async function attack(id: string, secret: string, to: string, kind: 'scout' | 's
     const aExtra = kind === 'scout' ? {} : { shield_until: iso(now) };
     if (!await saveRow(a, aExtra)) { // まれな競合：相手側は確定済みなので自分側だけ反映し直す
       const a2 = await load(id); G.settle(a2.st, T(a2.st.seed), now, Math.random);
-      Object.assign(a2.st, { r: A.r, army: A.army, v: A.v, cd: A.cd, scout: A.scout, wins: A.wins }); a2.trophies = a.trophies;
+      Object.assign(a2.st, { r: A.r, troops: A.troops, v: A.v, cd: A.cd, scout: A.scout, wins: A.wins }); a2.trophies = a.trophies;
       await saveRow(a2, aExtra); a.st = a2.st;
     }
     if (kind !== 'scout') await sb.from('isl_raids').insert({ attacker: id, defender: to, kind, ok: !!res.ok, detail: res });
@@ -121,6 +128,96 @@ async function attack(id: string, secret: string, to: string, kind: 'scout' | 's
     return { ...view(me), out: res };
   }
   fail('混み合っています。もう一度どうぞ');
+}
+
+// ---- 直接戦闘 ----
+const BATTLE_MS = 120e3, BATTLE_GRACE_MS = 60e3;
+type BRow = { id: string; attacker: string; defender: string; seed: number; snap: any; army: any; ends_at: string; done: boolean; result: any };
+const BCOLS = 'id,attacker,defender,seed,snap,army,ends_at,done,result';
+
+// 戦闘を始める：守る側の写しと種を保存し、守る側を「戦闘中」にする
+async function battleStart(id: string, secret: string, to: string) {
+  if (id === to) fail('自分の島は攻撃できません');
+  if (!/^[0-9a-f-]{36}$/.test(to)) fail('相手が見つかりません');
+  const me = await load(id); if (me.secret_hash !== await sha(secret)) fail('ログイン情報が違います');
+  await sweepExpired(id);
+  for (let tries = 0; tries < 4; tries++) {
+    const [a, d] = await Promise.all([load(id), load(to)]);
+    if (a.secret_hash !== await sha(secret)) fail('ログイン情報が違います');
+    const now = Date.now();
+    G.settle(a.st, T(a.st.seed), now, Math.random); G.settle(d.st, T(d.st.seed), now, Math.random);
+    if (Date.parse(d.shield_until) > now) fail('「' + d.name + '」は今、保護中です');
+    if (d.battle_until && Date.parse(d.battle_until) > now) fail('「' + d.name + '」は今、ほかの島と戦闘中です');
+    const A = a.st, key = 'battle:' + to;
+    const wait = (A.cd[key] || 0) - now; if (wait > 0) fail('あと' + Math.ceil(wait / 60000) + '分待ってください');
+    const cap = A.captain && A.capRest <= now ? A.captain : null;
+    if (G.army(A) < 1 && !cap) fail('兵がいません。兵舎で育てよう');
+    const army = { troops: { mars: A.troops.mars, diana: A.troops.diana, inf: A.troops.inf }, cap };
+    const snap = B.snapshot(d.st, T(d.st.seed));
+    const seed = crypto.getRandomValues(new Uint32Array(1))[0] | 0;
+    const endsAt = now + BATTLE_MS;
+    // 先に相手を「戦闘中」にする（ver の楽観ロックで、同時に始めた2人目は弾かれる）
+    if (!await saveRow(d, { battle_until: iso(endsAt) })) continue;
+    const { data: ins, error } = await sb.from('isl_battles').insert({ attacker: id, defender: to, seed, snap, army, ends_at: iso(endsAt) }).select('id').single();
+    if (error) { await sb.from('isl_players').update({ battle_until: null }).eq('id', to); throw error; }
+    A.cd[key] = now + 10 * 60e3;
+    const aExtra = { shield_until: iso(now) };
+    if (!await saveRow(a, aExtra)) { // まれな競合：自分側だけ読み直して反映
+      const a2 = await load(id); G.settle(a2.st, T(a2.st.seed), now, Math.random);
+      a2.st.cd[key] = A.cd[key]; await saveRow(a2, aExtra);
+    }
+    return { bid: (ins as any).id, seed, snap, army, endsAt };
+  }
+  fail('混み合っています。もう一度どうぞ');
+}
+
+// 戦闘を締める：記録された指示で最後まで進め、結果を両方の最新の状態に当てる
+async function finishBattle(bt: BRow, cmds: unknown) {
+  // 先に done=true を取る（同じ戦闘を2回締めないため）
+  const { data: claimed, error: ce } = await sb.from('isl_battles').update({ done: true }).eq('id', bt.id).eq('done', false).select('id');
+  if (ce) throw ce;
+  if ((claimed || []).length !== 1) {
+    const { data } = await sb.from('isl_battles').select('result').eq('id', bt.id).maybeSingle();
+    if (data && data.result) return data.result;
+    fail('結果を計算中です。もう一度どうぞ');
+  }
+  try {
+    const sum = B.summary(B.run(bt.snap, bt.seed, bt.army, cmds));
+    for (let tries = 0; tries < 4; tries++) {
+      const [a, d] = await Promise.all([load(bt.attacker), load(bt.defender)]);
+      const now = Date.now();
+      G.settle(a.st, T(a.st.seed), now, Math.random); G.settle(d.st, T(d.st.seed), now, Math.random);
+      const r = B.applyResult(a.st, d.st, sum, Math.random, now, a.name);
+      a.trophies = Math.max(0, a.trophies + r.trophies.att); d.trophies = Math.max(0, d.trophies + r.trophies.def);
+      G.checkGoals(a.st);
+      const result = { pct: sum.pct, loot: r.loot, burnt: r.burnt, lost: sum.lost, trophies: r.trophies };
+      // 先に相手、次に自分を保存
+      // 守る側の「戦闘中」を消す。ただし後から別の戦闘が始まっていたら（期限がこの戦闘より後）残す
+      const dExtra = d.battle_until && Date.parse(d.battle_until) <= Date.parse(bt.ends_at) ? { battle_until: null } : {};
+      if (!await saveRow(d, dExtra)) continue;
+      if (!await saveRow(a)) { // まれな競合：相手側は確定済みなので自分側だけ反映し直す
+        const a2 = await load(bt.attacker); G.settle(a2.st, T(a2.st.seed), now, Math.random);
+        Object.assign(a2.st, { r: a.st.r, troops: a.st.troops, capRest: a.st.capRest, wins: a.st.wins }); a2.trophies = a.trophies;
+        await saveRow(a2);
+      }
+      await sb.from('isl_battles').update({ result }).eq('id', bt.id);
+      await sb.from('isl_raids').insert({ attacker: bt.attacker, defender: bt.defender, kind: 'battle', ok: sum.pct >= 50, detail: result });
+      return result;
+    }
+    fail('混み合っています。もう一度どうぞ');
+  } catch (e) {
+    await sb.from('isl_battles').update({ done: false }).eq('id', bt.id).is('result', null); // 当て損ねたら締め直せるように戻す
+    throw e;
+  }
+}
+
+// 期限（ends_at + 60秒）を過ぎても締められていない、自分が関わる戦闘を指示なしで締める
+async function sweepExpired(id: string) {
+  const { data, error } = await sb.from('isl_battles').select(BCOLS).eq('done', false).or(`attacker.eq.${id},defender.eq.${id}`).lt('ends_at', iso(Date.now() - BATTLE_GRACE_MS));
+  if (error) throw error;
+  for (const bt of (data || []) as BRow[]) {
+    try { await finishBattle(bt, []); } catch (e) { console.error('sweep', bt.id, e); }
+  }
 }
 
 Deno.serve(async (req) => {
@@ -182,9 +279,29 @@ Deno.serve(async (req) => {
       const nx = G.LV[st.lv + 1]; if (!nx) fail('島はすべて開拓済みです'); if (!G.can(st, nx.c!)) fail('素材が足りません');
       G.pay(st, nx.c!); st.lv++; return { lv: st.lv };
     }));
+    if (act === 'gacha0') return J(await mine(id, secret, (st) => {
+      try { return G.firstGacha(st, Math.random); } catch (e) { fail((e as Error).message); }
+    }));
+    if (act === 'train') return J(await mine(id, secret, (st) => {
+      const u = String(b.u || ''); if (!Object.hasOwn(G.TROOPS, u)) fail('その兵はいません');
+      const bl = st.blds.find((x: any) => x.k === Number(b.k) && x.t === 'barracks'); if (!bl) fail('兵舎がありません');
+      bl.train = u; return { k: bl.k, train: u };
+    }));
+    if (act === 'battle_start') return J(await battleStart(id, secret, String(b.to || '')));
+    if (act === 'battle_end') {
+      const me = await load(id); if (me.secret_hash !== await sha(secret)) fail('ログイン情報が違います');
+      const bid = String(b.bid || ''); if (!/^[0-9a-f-]{36}$/.test(bid)) fail('戦闘が見つかりません');
+      const { data: bt, error } = await sb.from('isl_battles').select(BCOLS).eq('id', bid).maybeSingle();
+      if (error) throw error; if (!bt) fail('戦闘が見つかりません');
+      // 本人の戦闘でない・締め済みなら、保存済みの結果をそのまま返す（2回目でも結果は変わらない）
+      const out = (bt as BRow).attacker !== id || (bt as BRow).done ? (bt as BRow).result : await finishBattle(bt as BRow, b.cmds);
+      return J({ ...view(await load(id)), out });
+    }
     if (act === 'scout' || act === 'spy' || act === 'raid') return J(await attack(id, secret, String(b.to || ''), act));
     if (act === 'targets') {
-      const me = await load(id); if (me.secret_hash !== await sha(secret)) fail('ログイン情報が違います');
+      if ((await load(id)).secret_hash !== await sha(secret)) fail('ログイン情報が違います');
+      await sweepExpired(id);
+      const me = await load(id);
       const now = Date.now(), myP = G.power(me.st);
       const { data } = await sb.from('isl_players').select('id,name,trophies,power,shield_until,last_seen').neq('id', id).order('last_seen', { ascending: false }).limit(200);
       const { data: hits } = await sb.from('isl_raids').select('attacker,created_at').eq('defender', id).gte('created_at', iso(now - 24 * 3600e3));
