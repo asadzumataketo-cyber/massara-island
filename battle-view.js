@@ -254,10 +254,11 @@ function run({ f, st, call, scene, cam, ctr, name, toast, unhook, done }) {
     const s = ptr.get(e.pointerId); ptr.delete(e.pointerId);
     const tap = s && !multi && Math.hypot(e.clientX - s.x, e.clientY - s.y) < TAP_PX && performance.now() - s.t < 700;
     if (!ptr.size) multi = false;
-    if (tap) onTap(e);
+    if (tap && e.target === cv) onTap(e);
   };
   const onCancel = e => { ptr.delete(e.pointerId); if (!ptr.size) multi = false; };
-  cv.addEventListener('pointerdown', onDown); cv.addEventListener('pointerup', onUp); cv.addEventListener('pointercancel', onCancel);
+  // 指を離した場所が画面の板の上でも数え終わるよう、離す・取り消しは window で受ける（受け損ねると以後のタップが2本指扱いになる）
+  cv.addEventListener('pointerdown', onDown); addEventListener('pointerup', onUp); addEventListener('pointercancel', onCancel);
   function pickK(e) {
     const r = cv.getBoundingClientRect();
     mv2.set((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1); ray.setFromCamera(mv2, cam);
@@ -469,7 +470,7 @@ function run({ f, st, call, scene, cam, ctr, name, toast, unhook, done }) {
   }
   function leave(out) {
     left = true;
-    cv.removeEventListener('pointerdown', onDown); cv.removeEventListener('pointerup', onUp); cv.removeEventListener('pointercancel', onCancel);
+    cv.removeEventListener('pointerdown', onDown); removeEventListener('pointerup', onUp); removeEventListener('pointercancel', onCancel);
     hand.onclick = null; $('btQuit').onclick = $('btExtGo').onclick = $('btExtNo').onclick = $('btRetry').onclick = $('btBack').onclick = null;
     $('btQuit').classList.remove('sure'); $('btQuitT').textContent = '撤退';
     says.forEach(s => s.el.remove());
