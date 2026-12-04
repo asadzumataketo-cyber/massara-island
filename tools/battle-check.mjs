@@ -63,17 +63,23 @@ async function tileXY(k) {
   }, k);
 }
 // 画面の真ん中あたりで、兵の札や上の表示に隠れていない、置ける場所
-async function goodSpot(u) {
+async function spots(u) {
   return page.evaluate(async u => {
-    const { deployTiles } = await import('/battle-flow.js'), g = await import('/game.js'), N = 26, C0 = 12.5;
-    let best = null;
+    const { deployTiles } = await import('/battle-flow.js'), g = await import('/game.js'), N = 26, C0 = 12.5, out = [];
     for (const k of deployTiles(window.__bv.openBattle.last.flow.b, u)) {
       const v = new THREE.Vector3(k % N - C0, 0, (k / N | 0) - C0).project(g.cam), x = (v.x + 1) / 2 * innerWidth, y = (1 - v.y) / 2 * innerHeight;
       const d = Math.abs(y - innerHeight * .45) + Math.abs(x - innerWidth / 2) * .5;
-      if (y > 150 && y < innerHeight - 200 && x > 30 && x < innerWidth - 30 && (!best || d < best.d)) best = { k, x, y, d };
+      if (y > 150 && y < innerHeight - 200 && x > 30 && x < innerWidth - 30) out.push({ k, x, y, d });
     }
-    return best;
+    return out.sort((a, b) => a.d - b.d);
   }, u);
+}
+const goodSpot = async u => (await spots(u))[0];
+// 置ける岸を近い順にタップし、1人置けたら止める（奥の岸は手前の木や岩に隠れて、別のタイルに当たることがある）
+async function placeOne(u) {
+  const n0 = (await flow()).cmds;
+  for (const s of (await spots(u)).slice(0, 12)) { await page.touchscreen.tap(s.x, s.y); await page.waitForTimeout(150); if ((await flow()).cmds > n0) return s; }
+  return null;
 }
 const flow = () => page.evaluate(() => { const f = window.__bv.openBattle.last.flow, b = f.b; return { phase: f.phase, tick: b.tick, start: b.start, left: b.left, cmds: f.cmds.length, hp: b.blds.map(o => o.hp), units: b.units.filter(u => u.side === 'atk').length }; });
 const shot = name => page.screenshot({ path: path.join(OUT, name) });
@@ -117,7 +123,7 @@ if (mode === 'layout') {
 } else {
   // マルス兵を置く
   const nMars = mode === 'ext' ? 1 : 3; // 延長の確認では壊しきらないように少しだけ出す
-  for (let i = 0; i < nMars; i++) { const s = await goodSpot('mars'); await page.touchscreen.tap(s.x, s.y); await page.waitForTimeout(150); }
+  for (let i = 0; i < nMars; i++) await placeOne('mars');
   let fl = await flow();
   console.log('進行', JSON.stringify(fl));
   ok(fl.cmds === nMars && fl.start >= 0, 'タップで兵を置き、戦闘の時計が始まる（記録 ' + fl.cmds + '）');
@@ -125,13 +131,13 @@ if (mode === 'layout') {
   // 弓兵も
   if (mode !== 'ext') {
   await page.click('[data-u="diana"]');
-  for (let i = 0; i < 2; i++) { const s = await goodSpot('diana'); await page.touchscreen.tap(s.x, s.y); await page.waitForTimeout(150); }
+  for (let i = 0; i < 2; i++) await placeOne('diana');
   // 隊長を出して、建物をタップして指示
   }
   const capKey = await page.evaluate(() => window.__bv.openBattle.last.flow.b.left.cap);
   if (capKey && mode !== 'ext') {
     await page.click(`[data-u="${capKey}"]`);
-    const s = await goodSpot(capKey); await page.touchscreen.tap(s.x, s.y); await page.waitForTimeout(300);
+    await placeOne(capKey); await page.waitForTimeout(150);
     const house = await page.evaluate(() => window.__bv.openBattle.last.flow.b.blds.find(o => o.t === 'house').k);
     const h = await tileXY(house); await page.touchscreen.tap(h.x, h.y + 4); await page.waitForTimeout(200);
     ok(await page.evaluate(() => window.__bv.openBattle.last.flow.cmds.some(c => c.a === 'go')), '隊長を出した後、建物のタップで go を記録');
