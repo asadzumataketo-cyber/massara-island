@@ -13,7 +13,8 @@ export const BD = {
   tower:    { n: '見張り台', d: '防衛+4。スパイを見つけやすくなる', cost: { w: 15, s: 15 }, def: 4 },
   hideout:  { n: 'スパイの隠れ家', d: 'スパイを送れるようになる。1軒ごとに成功率+10%', cost: { w: 20, s: 10 }, spy: 1 },
   mine:     { n: '鉱山', d: '鉄を掘る（鉄3/分）', cost: { w: 20, s: 15 }, job: 'i', rate: 3, lv: 1 },
-  barracks: { n: '兵舎', d: '村人1人が兵を育てる（食料8＋鉄1で1分に1人）', cost: { w: 25, s: 20, i: 5 }, job: 'army', lv: 1 },
+  barracks: { n: '兵舎', d: '村人1人が兵を育てる（育てる兵の種類を選べる）', cost: { w: 25, s: 20, i: 5 }, job: 'army', lv: 1 },
+  wall:     { n: 'ユノの城壁', d: '兵の進路をふさぐ', cost: { s: 6 }, wall: 1 },
   onsen:    { n: '温泉', d: '掘ったら湧いた。家出しなくなる', cost: {}, hide: 1, happy: 1 }
 };
 export const LV = [{ r: 5.6 }, { r: 7.8, c: { w: 30, s: 20, f: 10 } }, { r: 10, c: { w: 80, s: 60, f: 40 } }, { r: 13, c: { w: 150, s: 120, f: 80, i: 15 } }];
@@ -22,6 +23,19 @@ export const OFFLINE_MAX = 8 * 60; // 留守中に進む最大分数
 export const NEW_SHIELD_MIN = 120; // 新規プレイヤーの保護（分）
 export const RAID_SHIELD_MIN = 60; // 略奪された後の保護（分）
 export const NAMES = ['たけし','ゆうと','はると','さくら','ひなた','そうた','みお','けんじ','あおい','りく','ゆい','だいち','こはる','しょう','まな','げんさん','とめ','ポチ','ジョン','かつお','まさる','のぞみ','ごんた','すずめ','てつ','ひろし','ちよ','ぼんじり','ゆきち','まめ'];
+// 兵の種類。cost は1人ぶんの素材、mins は1人育つのにかかる分数（表示名は仮）
+export const TROOPS = {
+  mars:  { n: 'マルス兵', cost: { f: 8, i: 1 }, mins: 1 },
+  diana: { n: 'ディアナ弓兵', cost: { f: 6, w: 4, i: 1 }, mins: 1 },
+  inf:   { n: '歩兵', cost: { f: 5 }, mins: 0.5 }
+};
+// 隊長（初回ガチャで1人もらう）
+export const CAPTAINS = {
+  jupiter:  { n: '雷の隊長ユピテル', who: 'げんさん', kind: 'land' },
+  neptune:  { n: '海の隊長ネプトゥヌス', who: 'ぼんじり', kind: 'sea' },
+  hayabusa: { n: '空の隊長 ハヤブサもどき', who: 'とめ', kind: 'air' }
+};
+export const STARTER_TROOPS = { mars: 3 };
 export const COST = { scout: { f: 5 }, spy: { s: 10, f: 10 } };
 
 export function rng(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
@@ -66,7 +80,8 @@ export function fishable(st, T, k) { return (T[k] === 'water' || T[k] === 'sea')
 export const cap = st => 50 + st.blds.reduce((a, b) => a + (BD[b.t].store || 0), 0);
 export const homes = st => st.blds.reduce((a, b) => a + (BD[b.t].cap || 0), 0);
 export const count = (st, t) => st.blds.filter(b => b.t === t).length;
-export const defense = st => count(st, 'tower') * 4 + Math.floor((st.army || 0) * 1.5) + Math.floor(st.v.length * .3);
+export const army = st => Object.values(st.troops).reduce((a, n) => a + n, 0);
+export const defense = st => count(st, 'tower') * 4 + Math.floor(army(st) * 1.5) + Math.floor(st.v.length * .3);
 // 仕事：建物の並び順に、村人の数だけ働く
 export function workers(st) { const jobs = []; st.blds.forEach((b, i) => { if (BD[b.t].job) jobs.push(i); }); return jobs.slice(0, st.v.length); }
 export function rates(st) { // 1分あたり
@@ -77,7 +92,25 @@ export function rates(st) { // 1分あたり
 export const can = (st, c) => Object.entries(c).every(([r, n]) => (st.r[r] || 0) >= n);
 export const pay = (st, c) => Object.entries(c).forEach(([r, n]) => { st.r[r] -= n; });
 export function newState(seed, name) {
-  return { seed, name, r: { w: 5, s: 0, f: 20, i: 0 }, blds: [{ t: 'hut', k: HOME }], v: ['たけし', 'さくら'], army: 0, lv: 0, t: {}, last: Date.now(), acc: { grow: 0, starve: 0, army: 0, inc: 0 }, log: [], g: 0, gq: [0, 0], cd: {}, scout: {} };
+  return { seed, name, r: { w: 5, s: 0, f: 20, i: 0 }, blds: [{ t: 'hut', k: HOME }], v: ['たけし', 'さくら'], troops: { mars: 0, diana: 0, inf: 0 }, captain: null, capRest: 0, g0: 0, lv: 0, t: {}, last: Date.now(), acc: { grow: 0, starve: 0, inc: 0 }, log: [], g: 0, gq: [0, 0], cd: {}, scout: {} };
+}
+// 古い保存データを今の形にする（その場で書き換えて返す。何度かけても同じ）
+export function migrate(st) {
+  if (!st.troops) st.troops = { mars: 0, diana: 0, inf: 0 };
+  if ('army' in st) { st.troops.mars += st.army || 0; delete st.army; }
+  if (st.captain === undefined) st.captain = null;
+  if (st.capRest === undefined) st.capRest = 0;
+  if (st.g0 === undefined) st.g0 = 0;
+  for (const b of st.blds) if (b.t === 'barracks' && !b.train) b.train = 'mars';
+  return st;
+}
+// 初回ガチャ：隊長を3人から等確率で1人。見習い兵もつく。rnd は乱数関数
+export function firstGacha(st, rnd) {
+  if (st.captain) throw new Error('初回ガチャは引き済みです');
+  const keys = Object.keys(CAPTAINS), captain = keys[Math.floor(rnd() * keys.length)];
+  st.captain = captain; st.g0 = 1;
+  for (const k in STARTER_TROOPS) st.troops[k] += STARTER_TROOPS[k];
+  return { captain };
 }
 export function addLog(st, m, bad, now) { st.log.push({ at: now || Date.now(), m, bad: bad ? 1 : 0 }); if (st.log.length > 30) st.log.splice(0, st.log.length - 30); }
 export function freeName(st) { const used = new Set(st.v); return NAMES.find(n => !used.has(n)) || ('ななし' + st.v.length); }
@@ -93,9 +126,10 @@ export function settle(st, T, now, rnd) {
     const ws = workers(st);
     for (const i of ws) {
       const d = BD[st.blds[i].t];
-      if (d.job === 'army') {
-        st.acc.army += m;
-        while (st.acc.army >= 1) { st.acc.army -= 1; if (st.r.f >= 8 && st.r.i >= 1) { st.r.f -= 8; st.r.i -= 1; st.army = (st.army || 0) + 1; } }
+      if (d.job === 'army') { // 兵舎ごとに育ち具合 b.p を持ち、b.train の兵を育てる
+        const b = st.blds[i], tr = TROOPS[b.train] || TROOPS.mars, key = TROOPS[b.train] ? b.train : 'mars';
+        b.p = (b.p || 0) + m / tr.mins;
+        while (b.p >= 1 - 1e-9) { b.p -= 1; if (can(st, tr.cost)) { pay(st, tr.cost); st.troops[key]++; } }
       } else st.r[d.job] = Math.min(C, st.r[d.job] + d.rate * m);
     }
     st.r.f -= st.v.length * EAT * m;
@@ -130,9 +164,9 @@ export const GOALS = [
   ['村人を5人にしよう', st => st.v.length >= 5],
   ['見張り台を建てて守りを固めよう', st => count(st, 'tower') > 0],
   ['島を開拓しよう', st => st.lv >= 1],
-  ['兵舎を建てて兵を育てよう', st => (st.army || 0) >= 3],
+  ['兵舎を建てて兵を育てよう', st => army(st) >= 3],
   ['どこかの島を略奪しよう', st => (st.wins || 0) >= 1],
   ['村人を15人にしよう', st => st.v.length >= 15]
 ];
 export function checkGoals(st) { let n = 0; while (GOALS[st.g] && GOALS[st.g][1](st)) { st.g++; n++; const C = cap(st); st.r.w = Math.min(C, st.r.w + 10); st.r.f = Math.min(C, st.r.f + 10); addLog(st, '目標クリア！ ごほうびに木10・食料10'); } return n; }
-export const power = st => (st.army || 0) * 2 + st.v.length + st.blds.length;
+export const power = st => army(st) * 2 + st.v.length + st.blds.length;
