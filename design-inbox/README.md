@@ -22,6 +22,6 @@
 | bld-<建物名>.png | 建物の絵（同じ角度でそろえる） | 512×512 透過 |
 | story.md | ミネルヴァのセリフ（1話3〜5行×3話） | 文章 |
 
-建物名: hut, house, lumber, quarry, farm, fisher, store, well, tower, spy, mine, barracks, wall, fulmen, onsen
+建物名: hut, house, lumber, quarry, farm, fisher, store, well, tower, hideout, mine, barracks, wall, fulmen, onsen
 
 上の表に無いものは、分かる名前で置けばよい。

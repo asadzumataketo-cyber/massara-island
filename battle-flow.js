@@ -79,3 +79,10 @@ export function energyAt(base, now) {
   if (!base) return 0;
   return Math.min(base.cap, base.e + base.rate * Math.max(0, now - base.at) / 60000);
 }
+
+// 結果の題字（Board 08）。sent：battle_end の結果が届いたか
+export function resultKind({ quit, pct, sent }) {
+  if (!sent) return '通信エラー';
+  if (pct >= 50) return '勝ち';
+  return quit ? '撤退した' : '時間切れ';
+}

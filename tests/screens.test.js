@@ -173,3 +173,26 @@ test('延長の目安エネルギー：開始時の値から、フルメンの�
   assert.equal(energyAt(base, NOW + 3600e3), 60);
   assert.equal(energyAt(null, NOW), 0);
 });
+
+test('置ける場所：霧の外・水・建物の上・木が残る所・水辺でない漁師小屋は置けない', async () => {
+  const { genIsland, N, HOME, isOpen } = await import('../rules.js');
+  const T = genIsland(42), st = { lv: 0, blds: [{ t: 'hut', k: HOME }], t: {} };
+  const find = f => { for (let k = 0; k < N * N; k++) if (f(k)) return k; return -1; };
+  const grass = find(k => T[k] === 'grass' && isOpen(st, k) && k !== HOME);
+  assert.deepEqual(S.canPlace(st, T, grass, 'house', NOW), { ok: true, why: '' });
+  assert.equal(S.canPlace(st, T, HOME, 'house', NOW).why, 'もう建物があります');
+  assert.equal(S.canPlace(st, T, find(k => T[k] === 'grass' && !isOpen(st, k)), 'house', NOW).why, '霧の中には建てられません');
+  assert.equal(S.canPlace(st, T, find(k => T[k] === 'water'), 'house', NOW).why, '水の上には建てられません');
+  assert.equal(S.canPlace(st, T, find(k => T[k] === 'forest' && isOpen(st, k)), 'house', NOW).why, '木を全部切ってから建てよう');
+  const inland = find(k => T[k] === 'grass' && isOpen(st, k) && k !== HOME && [k - 1, k + 1, k - N, k + N].every(j => T[j] !== 'sea' && T[j] !== 'water'));
+  assert.equal(S.canPlace(st, T, inland, 'fisher', NOW).why, '水辺のとなりに建てよう');
+});
+
+test('結果の題字：撤退した／勝ち（50%以上）／時間切れ、届かない時は通信エラー', async () => {
+  const { resultKind } = await import('../battle-flow.js');
+  assert.equal(resultKind({ quit: true, pct: 20, sent: true }), '撤退した');
+  assert.equal(resultKind({ quit: true, pct: 60, sent: true }), '勝ち');
+  assert.equal(resultKind({ quit: false, pct: 50, sent: true }), '勝ち');
+  assert.equal(resultKind({ quit: false, pct: 49, sent: true }), '時間切れ');
+  assert.equal(resultKind({ quit: false, pct: 70, sent: false }), '通信エラー');
+});

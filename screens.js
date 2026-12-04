@@ -1,6 +1,6 @@
 // 画面の決まりごと（three と DOM を使わない部分）。表示の文言・押せるかの判定・画面の切り替え。
 // 描くのは ui.js。ここは Node のテスト（tests/screens.test.js）で確かめる。
-import { BD, RES, CUR, TROOPS, CAPTAINS, ENERGY, army } from './rules.js';
+import { BD, RES, CUR, TROOPS, CAPTAINS, ENERGY, army, isOpen, isLand, amt, nb } from './rules.js';
 import { UNIT } from './battle.js';
 
 const NAME = { ...RES, ...CUR };
@@ -102,4 +102,15 @@ export function codexEntries(v) {
     ...Object.entries(TROOPS).map(([k, t]) => ({ k, kind: 'troop', n: t.n, own: (st.troops[k] || 0) > 0 })),
     ...Object.entries(BD).filter(([k]) => k !== 'hut').map(([k, d]) => ({ k, kind: 'bld', n: d.n, own: has(k) }))
   ];
+}
+
+// 置けるか（画面の色分け用。最後の判定はサーバーの build）
+export function canPlace(st, T, k, kind, now) {
+  const no = why => ({ ok: false, why }), ty = T[k];
+  if (k < 0 || !isOpen(st, k)) return no('霧の中には建てられません');
+  if (st.blds.some(b => b.k === k)) return no('もう建物があります');
+  if (!isLand(ty)) return no('水の上には建てられません');
+  if (ty !== 'grass' && amt(st, T, k, now) > 0) return no(ty === 'forest' ? '木を全部切ってから建てよう' : '岩を割ってからにしよう');
+  if (BD[kind].shore && !nb(k).some(j => !isLand(T[j]))) return no('水辺のとなりに建てよう');
+  return { ok: true, why: '' };
 }

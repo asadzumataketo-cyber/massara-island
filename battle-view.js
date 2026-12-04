@@ -4,7 +4,7 @@
 import { UNIT, summary } from './battle.js';
 import { N, C0, isLand, TROOPS, CAPTAINS, RES, ENERGY } from './rules.js';
 import { unitModel, wallModel, extraModel, bldModel, paintTiles } from './models.js';
-import { createFlow, put, go, quit, advance, ext, decline, clockLabel, deployTiles, QUIPS, energyAt } from './battle-flow.js';
+import { createFlow, put, go, quit, advance, ext, decline, clockLabel, deployTiles, QUIPS, energyAt, resultKind } from './battle-flow.js';
 
 const T3 = globalThis.THREE;
 const LAYER = 1;            // 戦闘の物はこの層だけに置き、カメラもこの層だけを見る（自分の島は層0のまま隠れる）
@@ -446,20 +446,23 @@ function run({ f, st, call, scene, cam, ctr, name, toast, unhook, done }) {
   function lingerFx(t) { const dt = Math.min(.1, lt ? (t - lt) / 1000 : 0); lt = t; for (const k in FX) tickPool(FX[k], dt, (s, u) => { O.position.set(s.x, s.y + u * .8, s.z); O.scale.setScalar((1 - u) * .8); }); }
   function show(out, local) {
     openBattle.last.out = out;
-    const pct = out ? out.pct : local.pct;
-    $('btResT').textContent = b.quit && pct < 50 ? '撤退した' : pct >= 50 ? '攻め落とした！' : pct > 0 ? '引き上げた' : '何も壊せなかった';
-    $('btResPct').textContent = pct + '%';
+    const pct = out ? out.pct : local.pct, kind = resultKind({ quit: b.quit, pct, sent: !!out });
+    $('btResT').textContent = kind;
+    $('btResBox').className = 'res parch' + (kind === '勝ち' ? '' : kind === '通信エラー' ? ' err' : ' lose');
     const lost = out ? out.lost : local.lost, rows = [];
     const list = (o, f) => Object.entries(o || {}).filter(([, n]) => n > 0).map(f).join('・');
-    if (out) rows.push(['奪った素材', list(out.loot, ([r, n]) => RES[r] + n) || 'なし']);
-    rows.push(['失った兵', (list(lost, ([u, n]) => uName(u) + n + '人') || 'なし') + (local.capDown ? '。' + capName(capKey) + 'は倒れた（しばらく休む）' : '')]);
-    if (out) rows.push(['燃え落ちた建物', out.burnt ? '「' + name + '」の' + out.burnt : 'なし']);
-    if (out && out.trophies) rows.push(['トロフィー', (out.trophies.att >= 0 ? '+' : '') + out.trophies.att]);
-    if (out && out.ext) rows.push(['増援', 'エネルギー' + ENERGY.ext + 'で30秒延長した']);
-    else if (local.ext && out && !out.ext) rows.push(['増援', '締めた時にエネルギーが足りず、延長は無しで数えた']);
-    $('btResList').innerHTML = rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('');
+    const row = (img, k, v, cls = '', sub = '') => `<div class="kv"><img src="assets/ui/${img}.webp" alt=""><span>${esc(k)}${sub ? `<small class="sub">${esc(sub)}</small>` : ''}</span><b class="num ${cls}">${esc(v)}</b></div>`;
+    rows.push(row('power', '壊した割合', pct + '%'));
+    if (out) rows.push(row('res-w', '奪った素材', list(out.loot, ([r, n]) => RES[r] + n) || 'なし'));
+    const lostN = Object.values(lost || {}).reduce((a, n) => a + n, 0);
+    rows.push(row('troop-mars', '失った兵', lostN + '人', '', (list(lost, ([u, n]) => uName(u) + n) || '') + (local.capDown ? (lostN ? '。' : '') + capName(capKey) + 'は倒れた（しばらく休む）' : '')));
+    if (out) rows.push(row('shield', '燃え落ちた建物', out.burnt ? '1棟' : '0棟', '', out.burnt ? '「' + name + '」の' + out.burnt : ''));
+    if (out && out.trophies) { const t = out.trophies.att; rows.push(row('trophy', 'トロフィー', (t > 0 ? '+' : t < 0 ? '−' : '±') + Math.abs(t), t > 0 ? 'up' : t < 0 ? 'down' : '')); }
+    if (out && out.ext) rows.push(row('res-e', '増援', '30秒延長', '', 'エネルギー' + ENERGY.ext + 'を使った'));
+    else if (local.ext && out && !out.ext) rows.push(row('res-e', '増援', 'なし', '', '締めた時にエネルギーが足りず、延長は無しで数えた'));
+    $('btResList').innerHTML = rows.join('');
     const note = $('btResNote');
-    note.hidden = !!out; note.textContent = out ? '' : '結果を送れませんでした。電波を確かめて「もう一度送る」を押してください。送れないまま時間がたつと、兵を置かなかった戦いとして締められます。';
+    note.hidden = !!out; note.textContent = out ? '' : '戦闘の通信に失敗しました。電波を確かめて「再試行」を押してください。送れないまま時間がたつと、兵を置かなかった戦いとして締められます。';
     $('btRetry').hidden = !!out;
     $('btRes').hidden = false; $('btBack').focus({ preventScroll: true });
   }
