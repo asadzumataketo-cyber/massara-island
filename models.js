@@ -1,6 +1,7 @@
 // まっさら島 3Dの模型。兵・隊長・設備の見た目をここで作る。
 // three.js r128 は index.html が CDN の通常スクリプトで読み込む（グローバルの THREE）。ここはそれを使うだけ。
 // Node のテスト（npm test）からは読み込まない。確認は tools/models-check.mjs（Playwright）で行う。
+import { N, C0, nb } from './rules.js';
 const T = globalThis.THREE;
 
 /* ---------- 島の建物用（game.js から移した。見た目は変えない） ---------- */
@@ -9,6 +10,42 @@ export const box = (w, h, d, c, x = 0, y = 0, z = 0) => { const m = new T.Mesh(n
 export const cone = (r, h, c, x = 0, y = 0, z = 0, s = 6) => { const m = new T.Mesh(new T.ConeGeometry(r, h, s), L(c)); m.position.set(x, y + h / 2, z); m.castShadow = true; return m; };
 export const cyl = (r, h, c, x = 0, y = 0, z = 0, s = 8) => { const m = new T.Mesh(new T.CylinderGeometry(r, r, h, s), L(c)); m.position.set(x, y + h / 2, z); m.castShadow = true; return m; };
 
+
+/* ---------- 島の地形と建物（game.js から移した。戦闘画面でも同じ描き方を使う。見た目は変えない） ---------- */
+const P = k => [k % N - C0, (k / N | 0) - C0];
+const hash = i => { const x = Math.sin(i * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
+const O = new T.Object3D(), col = new T.Color(), fogC = new T.Color(0x6c7f8c);
+// mesh：N*N 個の InstancedMesh、TT：地形の配列、dim(k)：暗くするタイル（自分の島の霧の外）
+export function paintTiles(mesh, TT, dim = () => false) {
+  for (let k = 0; k < N * N; k++) {
+    const [x, z] = P(k), ty = TT[k]; let h = .6, y = -.3, c;
+    if (ty === 'sea') { h = .05; y = -.6; c = '#3d9cd0'; }
+    else if (ty === 'water') { h = .2; y = -.45; c = '#4fb3df'; }
+    else { const shore = nb(k).some(j => TT[j] === 'sea'); c = shore ? '#ead9a3' : ((k % N + (k / N | 0)) % 2 ? '#93cd6c' : '#8ac663'); if (ty === 'rock' || ty === 'ore') c = '#a9b38f'; }
+    O.position.set(x, y, z); O.scale.set(1, h, 1); O.updateMatrix(); mesh.setMatrixAt(k, O.matrix);
+    col.set(c); if (ty !== 'sea' && dim(k)) col.multiplyScalar(.5).lerp(fogC, .35); mesh.setColorAt(k, col);
+  }
+  mesh.instanceMatrix.needsUpdate = true; mesh.instanceColor.needsUpdate = true;
+}
+
+export function bldModel(b) {
+  const g = new T.Group(), t = b.t;
+  const roof = (r, h, c, y) => { const m = cone(r, h, c, 0, y, 0, 4); m.rotation.y = Math.PI / 4; return m; };
+  if (t === 'hut') { g.add(box(.7, .42, .6, '#b07a4a')); g.add(roof(.62, .38, '#7a4a2a', .42)); g.add(cyl(.12, .06, '#ee7a2f', .45, 0, .35)); }
+  if (t === 'house') { g.add(box(.72, .5, .62, '#f1e6cf')); g.add(roof(.62, .38, '#c8553a', .5)); g.add(box(.14, .24, .02, '#7a4b2a', 0, 0, .32)); }
+  if (t === 'lumber') { g.add(box(.7, .38, .55, '#8a5a32')); g.add(box(.78, .06, .62, '#5d3a20', 0, .38)); [-.25, 0, .25].forEach(z => { const l = cyl(.07, .5, '#c08a55'); l.rotation.z = Math.PI / 2; l.position.set(.5, .08, z); g.add(l); }); }
+  if (t === 'quarry') { g.add(box(.8, .12, .8, '#b9bcbd')); g.add(box(.3, .3, .3, '#9a9e9f', -.2, .12, .1)); g.add(box(.22, .22, .22, '#8d9192', .2, .12, -.15)); }
+  if (t === 'farm') { g.add(box(.9, .06, .9, '#7a5233')); for (let i = -1; i <= 1; i++) g.add(box(.85, .08, .12, '#9bd35a', 0, .06, i * .28)); }
+  if (t === 'fisher') { g.add(box(.6, .36, .5, '#5c8fb0')); g.add(roof(.5, .3, '#2f5d7a', .36)); g.add(box(.5, .04, .2, '#a07040', 0, .05, .4)); }
+  if (t === 'store') { g.add(box(.85, .55, .7, '#a8743f')); g.add(box(.9, .08, .75, '#6b4a2a', 0, .55)); g.add(box(.3, .35, .02, '#5a3a1a', 0, 0, .36)); }
+  if (t === 'mine') { g.add(box(.8, .35, .6, '#6d6460')); g.add(box(.36, .3, .05, '#1a1a1a', 0, 0, .31)); g.add(box(.5, .05, .05, '#7a5233', 0, .32, .32)); }
+  if (t === 'well') { g.add(cyl(.25, .3, '#9a9e9f', 0, 0, 0, 10)); g.add(cyl(.2, .02, '#3d9cd0', 0, .3, 0, 10)); g.add(box(.04, .5, .04, '#7a5233', -.22, .3)); g.add(box(.04, .5, .04, '#7a5233', .22, .3)); g.add(box(.55, .06, .3, '#c8553a', 0, .78)); }
+  if (t === 'onsen') { g.add(cyl(.42, .12, '#9a9e9f', 0, 0, 0, 12)); g.add(cyl(.36, .02, '#9ee0f0', 0, .12, 0, 12)); }
+  if (t === 'tower') { [-.22, .22].forEach(x => [-.22, .22].forEach(z => g.add(box(.06, 1.1, .06, '#7a5233', x, 0, z)))); g.add(box(.6, .08, .6, '#8a5a32', 0, 1.1)); g.add(roof(.48, .35, '#8e2f2f', 1.18)); }
+  if (t === 'hideout') { g.add(box(.62, .34, .52, '#3b3f46')); g.add(roof(.52, .3, '#22252a', .34)); g.add(box(.12, .1, .02, '#ffd36b', .15, .18, .27)); }
+  if (t === 'barracks') { g.add(box(.85, .45, .65, '#b9a48a')); g.add(box(.9, .07, .7, '#8e2f2f', 0, .45)); g.add(cyl(.02, .8, '#555', .38, .45, .28)); g.add(box(.25, .14, .02, '#d9443a', .51, 1.05, .28)); }
+  const [x, z] = P(b.k); g.position.set(x, 0, z); g.rotation.y = (hash(b.k) * 4 | 0) * Math.PI / 2; g.userData.k = b.k; return g;
+}
 /* ---------- 光と影（game.js での呼び出しは Task 8） ---------- */
 export function setupLook(renderer, scene) {
   renderer.toneMapping = T.ACESFilmicToneMapping;
