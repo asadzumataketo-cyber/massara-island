@@ -28,7 +28,8 @@ async function saveRow(row: Row, extra: Record<string, unknown> = {}) {
 }
 function view(row: Row) {
   const st = row.st, now = Date.now();
-  return { id: row.id, name: row.name, st, now, rates: G.rates(st), cap: G.cap(st), homes: G.homes(st), def: G.defense(st), workers: G.workers(st), trophies: row.trophies, shield: Math.max(0, Date.parse(row.shield_until) - now), troops: st.troops, captain: st.captain, capRest: st.capRest, g0: st.g0 };
+  // 古い画面との互換のため、返す st にだけ army を足す（保存データには書かない）。新しい画面に入れ替わったら外す
+  return { id: row.id, name: row.name, st: { ...st, army: G.army(st) }, now, rates: G.rates(st), cap: G.cap(st), homes: G.homes(st), def: G.defense(st), workers: G.workers(st), trophies: row.trophies, shield: Math.max(0, Date.parse(row.shield_until) - now), troops: st.troops, captain: st.captain, capRest: st.capRest, g0: st.g0 };
 }
 // 自分の島を読み込み→時間を進める→処理→保存（競合したらやり直し）
 async function mine(id: string, secret: string, fn: (st: any, T: string[], now: number, row: Row) => unknown) {
@@ -140,7 +141,9 @@ async function battleStart(id: string, secret: string, to: string) {
   if (id === to) fail('自分の島は攻撃できません');
   if (!/^[0-9a-f-]{36}$/.test(to)) fail('相手が見つかりません');
   const me = await load(id); if (me.secret_hash !== await sha(secret)) fail('ログイン情報が違います');
-  await sweepExpired(id);
+  await sweepExpired(id); // 断る判定の前に、自分の期限切れの戦闘を締める
+  const { data: open, error: oe } = await sb.from('isl_battles').select('id').eq('attacker', id).eq('done', false).limit(1);
+  if (oe) throw oe; if ((open || []).length) fail('戦闘の途中です。先にその戦闘を終わらせよう');
   for (let tries = 0; tries < 4; tries++) {
     const [a, d] = await Promise.all([load(id), load(to)]);
     if (a.secret_hash !== await sha(secret)) fail('ログイン情報が違います');
@@ -157,19 +160,30 @@ async function battleStart(id: string, secret: string, to: string) {
     const seed = crypto.getRandomValues(new Uint32Array(1))[0] | 0;
     const endsAt = now + BATTLE_MS;
     // 先に相手を「戦闘中」にする（ver の楽観ロックで、同時に始めた2人目は弾かれる）
-    if (!await saveRow(d, { battle_until: iso(endsAt) })) continue;
+    if (!await saveRow(d, { battle_until: iso(endsAt + BATTLE_GRACE_MS) })) continue; // 締めの猶予（60秒）まで「戦闘中」
     const { data: ins, error } = await sb.from('isl_battles').insert({ attacker: id, defender: to, seed, snap, army, ends_at: iso(endsAt) }).select('id').single();
     if (error) { await sb.from('isl_players').update({ battle_until: null }).eq('id', to); throw error; }
     A.cd[key] = now + 10 * 60e3;
     const aExtra = { shield_until: iso(now) };
-    if (!await saveRow(a, aExtra)) { // まれな競合：自分側だけ読み直して反映
-      const a2 = await load(id); G.settle(a2.st, T(a2.st.seed), now, Math.random);
-      a2.st.cd[key] = A.cd[key]; await saveRow(a2, aExtra);
+    if (!await saveRow(a, aExtra)) { // まれな競合：自分側だけ読み直して反映（成功するまで数回）
+      await retrySave(id, now, aExtra, st => { st.cd[key] = A.cd[key]; });
     }
     return { bid: (ins as any).id, seed, snap, army, endsAt };
   }
   fail('混み合っています。もう一度どうぞ');
 }
+
+// 読み直して fix を当てて保存する（楽観ロックの競合時用）。何度か失敗したらエラー
+async function retrySave(id: string, now: number, extra: Record<string, unknown>, fix: (st: any, row: Row) => void) {
+  for (let i = 0; i < 4; i++) {
+    const r2 = await load(id); G.settle(r2.st, T(r2.st.seed), now, Math.random);
+    fix(r2.st, r2);
+    if (await saveRow(r2, extra)) return;
+  }
+  fail('混み合っています。もう一度どうぞ');
+}
+// 締め切り（ends_at + 60秒）を過ぎたか
+const expired = (bt: BRow, now: number) => now > Date.parse(bt.ends_at) + BATTLE_GRACE_MS;
 
 // 戦闘を締める：記録された指示で最後まで進め、結果を両方の最新の状態に当てる
 async function finishBattle(bt: BRow, cmds: unknown) {
@@ -181,6 +195,7 @@ async function finishBattle(bt: BRow, cmds: unknown) {
     if (data && data.result) return data.result;
     fail('結果を計算中です。もう一度どうぞ');
   }
+  let defSaved = false; // 守る側へ反映し終えたか（反映後は done=false に戻さない＝2回反映しない）
   try {
     const sum = B.summary(B.run(bt.snap, bt.seed, bt.army, cmds));
     for (let tries = 0; tries < 4; tries++) {
@@ -192,21 +207,32 @@ async function finishBattle(bt: BRow, cmds: unknown) {
       G.checkGoals(a.st);
       const result = { pct: sum.pct, loot: r.loot, burnt: r.burnt, lost: sum.lost, trophies: r.trophies };
       // 先に相手、次に自分を保存
-      // 守る側の「戦闘中」を消す。ただし後から別の戦闘が始まっていたら（期限がこの戦闘より後）残す
-      const dExtra = d.battle_until && Date.parse(d.battle_until) <= Date.parse(bt.ends_at) ? { battle_until: null } : {};
+      const dExtra: Record<string, unknown> = {};
+      // 守る側の「戦闘中」を消す。ただし後から別の戦闘が始まっていたら（印の期限がこの戦闘より後）残す
+      if (d.battle_until && Date.parse(d.battle_until) <= Date.parse(bt.ends_at) + BATTLE_GRACE_MS) dExtra.battle_until = null;
+      if (sum.pct >= 50) dExtra.shield_until = iso(now + G.RAID_SHIELD_MIN * 60e3); // 負けた守る側は保護
       if (!await saveRow(d, dExtra)) continue;
-      if (!await saveRow(a)) { // まれな競合：相手側は確定済みなので自分側だけ反映し直す
-        const a2 = await load(bt.attacker); G.settle(a2.st, T(a2.st.seed), now, Math.random);
-        Object.assign(a2.st, { r: a.st.r, troops: a.st.troops, capRest: a.st.capRest, wins: a.st.wins }); a2.trophies = a.trophies;
-        await saveRow(a2);
+      defSaved = true;
+      // 結果を先に書く（以後は2回目の battle_end もこの結果を返す）
+      let saved = false;
+      for (let i = 0; i < 3 && !saved; i++) {
+        const { error } = await sb.from('isl_battles').update({ result }).eq('id', bt.id);
+        saved = !error; if (error) console.error('result', bt.id, error);
       }
-      await sb.from('isl_battles').update({ result }).eq('id', bt.id);
+      if (!saved) fail('結果の保存に失敗しました。もう一度どうぞ');
+      if (!await saveRow(a)) { // まれな競合：相手側は確定済みなので自分側だけ反映し直す
+        const A = a.st;
+        await retrySave(bt.attacker, now, {}, (st, row) => {
+          Object.assign(st, { r: A.r, troops: A.troops, capRest: A.capRest, wins: A.wins }); row.trophies = a.trophies;
+        });
+      }
       await sb.from('isl_raids').insert({ attacker: bt.attacker, defender: bt.defender, kind: 'battle', ok: sum.pct >= 50, detail: result });
       return result;
     }
     fail('混み合っています。もう一度どうぞ');
   } catch (e) {
-    await sb.from('isl_battles').update({ done: false }).eq('id', bt.id).is('result', null); // 当て損ねたら締め直せるように戻す
+    // 守る側へまだ何も反映していない時だけ、締め直せるように戻す
+    if (!defSaved) await sb.from('isl_battles').update({ done: false }).eq('id', bt.id).is('result', null);
     throw e;
   }
 }
@@ -294,7 +320,7 @@ Deno.serve(async (req) => {
       const { data: bt, error } = await sb.from('isl_battles').select(BCOLS).eq('id', bid).maybeSingle();
       if (error) throw error; if (!bt) fail('戦闘が見つかりません');
       // 本人の戦闘でない・締め済みなら、保存済みの結果をそのまま返す（2回目でも結果は変わらない）
-      const out = (bt as BRow).attacker !== id || (bt as BRow).done ? (bt as BRow).result : await finishBattle(bt as BRow, b.cmds);
+      const out = (bt as BRow).attacker !== id || (bt as BRow).done ? (bt as BRow).result : await finishBattle(bt as BRow, expired(bt as BRow, Date.now()) ? [] : b.cmds); // 締め切り後に届いた指示は使わない
       return J({ ...view(await load(id)), out });
     }
     if (act === 'scout' || act === 'spy' || act === 'raid') return J(await attack(id, secret, String(b.to || ''), act));

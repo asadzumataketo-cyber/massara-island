@@ -46,3 +46,23 @@ test('マイグレーションのSQLがある', () => {
   assert.match(sql, /alter table isl_battles enable row level security;/);
   assert.match(sql, /alter table isl_players add column battle_until timestamptz/);
 });
+
+test('view が返す st にだけ army を足す（互換用）', () => {
+  assert.match(code, /st: \{ \.\.\.st, army: G\.army\(st\) \}/);
+});
+
+test('攻める側に未完了の戦闘があれば battle_start を断る', () => {
+  assert.match(code, /\.eq\('attacker', id\)\.eq\('done', false\)/);
+});
+
+test('pct>=50 で守る側に保護を付ける', () => {
+  assert.match(code, /pct >= 50\) dExtra\.shield_until = iso\(now \+ G\.RAID_SHIELD_MIN \* 60e3\)/);
+});
+
+test('守る側へ反映した後は done=false に戻さない', () => {
+  assert.match(code, /if \(!defSaved\) await sb\.from\('isl_battles'\)\.update\(\{ done: false \}\)/);
+});
+
+test('締め切り後の battle_end は指示を使わない', () => {
+  assert.match(code, /expired\(bt as BRow, Date\.now\(\)\) \? \[\] : b\.cmds/);
+});
