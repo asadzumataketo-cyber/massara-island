@@ -345,3 +345,19 @@
 - [ ] テストを先に書く（エネルギーの migrate、fulmen の生産と上限、battle_start の断り、偵察中は動かない・最初の put で時計が始まる、ext の条件と1回だけ・決定的、保護の段階、total の値、ranking の並び）
 - [ ] 実装し、rules.js・battle.js をサーバーへコピー、`npm test` 全部成功
 - [ ] コミット：`エネルギー・偵察・増援の延長・総合力ランキング`
+
+### Task 12: スマホゲームとしての土台（2026-12-04 お客様「スマホゲームとしてしっかりと確立させたい」）
+
+受付の判断（Ruling 14）：ベータはストアに出さず、ブラウザから「ホーム画面に追加」で遊べるアプリ（PWA）にする。ストア（App Store・Google Play）への公開はアカウント作成と費用が要るので、お客様の許可を得てから別の作業で行う。
+
+**全タスク共通（Task 7・8 の画面にも適用）:**
+- 縦持ちが基本。幅360〜430px で全部の操作ができる。押せる所は44px以上。親指が届く画面の下半分に主な操作を置く。
+- `env(safe-area-inset-*)` でノッチや角丸を避ける。2本指でのズーム、長押しのメニュー、文字の選択、引っぱって再読み込みを、ゲーム画面では止める。
+- 3Dの重さ：`setPixelRatio(Math.min(devicePixelRatio, 2))`。影の解像度は1024まで。描画回数は300未満。スマホの省電力のため、画面が見えていない時（visibilitychange）は描画を止める。
+
+**Files:**
+- Create: `manifest.webmanifest`（名前「まっさら島」、display "standalone"、orientation "portrait"、テーマ色、アイコン 192・512・maskable）、`icons/`（アイコンは3Dの模型から撮って作る。文字なし）、`sw.js`（画面のファイルだけをキャッシュ。サーバーへの通信はキャッシュしない。版が変わったら古いキャッシュを消す）
+- Modify: `index.html`（manifest と apple-touch-icon、viewport に viewport-fit=cover、theme-color）、`game.js`（sw の登録、visibilitychange で描画停止）
+- Test: Playwright で iPhone と Android の端末を名前でまねて開き、縦持ちで島作成→初回ガチャ→攻め込む→戦闘→結果まで指で操作できること、横にはみ出さないこと、コンソールエラー0件、manifest が読めること（`tools/mobile-check.mjs`）
+
+- [ ] 実装、確認、コミット：`スマホゲームとしての土台（ホーム画面に追加・縦持ち・省電力）`
