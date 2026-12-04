@@ -22,7 +22,7 @@ export const LV = [{ r: 5.6 }, { r: 7.8, c: { w: 30, s: 20, f: 10 } }, { r: 10, 
 export const EAT = 0.4;            // 村人1人の食料/分
 export const OFFLINE_MAX = 8 * 60; // 留守中に進む最大分数
 export const NEW_SHIELD_MIN = 120; // 新規プレイヤーの保護（分）
-export const RAID_SHIELD_MIN = 60; // 略奪された後の保護（分）。古い raid 用
+export const RAID_SHIELD_MIN = 60; // 攻め込まれた後の保護（分）。古い raid 用
 // 直接戦闘で攻められた側の保護（分）：壊された割合で段階を付ける
 export const shieldMin = pct => pct >= 50 ? 180 : pct >= 30 ? 60 : 0;
 // エネルギー：直接戦闘の開始と、締め切り後の増援（延長）に使う

@@ -107,11 +107,11 @@ async function attack(id: string, secret: string, to: string, kind: 'scout' | 's
         const lost = Math.ceil(army * .2); lose(A, lost); lose(D, dArmy - Math.floor(dArmy / 2));
         A.wins = (A.wins || 0) + 1; a.trophies += 10; d.trophies = Math.max(0, d.trophies - 8);
         res = { kind, ok, loot, burnt, lost, pw: Math.round(pw), dv: Math.round(dv) };
-        dmsg.push([a.name + 'に略奪された！ ' + Object.entries(loot).map(([r, n]) => G.RES[r] + n).join('・') + (Object.keys(loot).length ? 'を奪われた' : '…何も取られなかった') + (burnt ? '。' + burnt + 'も壊された' : '') + '。1時間は保護されます', true]);
+        dmsg.push([a.name + 'に攻め込まれた！ ' + Object.entries(loot).map(([r, n]) => G.RES[r] + n).join('・') + (Object.keys(loot).length ? 'を奪われた' : '…何も取られなかった') + (burnt ? '。' + burnt + 'も壊された' : '') + '。1時間は保護されます', true]);
       } else {
         const lost = Math.ceil(army * .6); lose(A, lost); lose(D, Math.ceil(dArmy * .2)); d.trophies += 5;
         res = { kind, ok, lost, pw: Math.round(pw), dv: Math.round(dv) };
-        dmsg.push([a.name + 'の略奪を返り討ちにした！ トロフィー+5', false]);
+        dmsg.push([a.name + 'に攻め込まれたが、返り討ちにした！ トロフィー+5', false]);
       }
     }
     for (const [m, bad] of dmsg) G.addLog(D, m, bad, now);
