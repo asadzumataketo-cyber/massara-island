@@ -26,7 +26,7 @@ export function initUI(ctx) {
     const def = SCREENS[id]; if (!def) return;
     const keep = page && page.id === id ? body.scrollTop : 0;
     const v = V(), out = def(arg, v) || {};
-    page = { id, arg, acts: out.acts || {} };
+    page = { id, arg, acts: out.acts || {}, back: out.back };
     scr.className = 'scr' + (out.art ? ' art' : '');
     $('scrH').hidden = !!out.art;
     $('scrT').textContent = out.title || '';
@@ -52,7 +52,10 @@ export function initUI(ctx) {
     const b = e.target.closest('[data-act]'); if (!b || b.disabled || !page) return;
     const f = page.acts[b.dataset.act]; if (f) f(b.dataset.v, b);
   });
-  addEventListener('keydown', e => { if (e.key === 'Escape' && !scr.hidden && page && page.id !== 'title') back(); });
+  addEventListener('keydown', e => {
+    if (e.key !== 'Escape' || scr.hidden) return;
+    const a = S.escAction(page); if (a === 'back') back(); else if (a === 'skip') page.acts.skip();
+  });
 
   const tabs = (key, list) => `<div class="tabs" role="tablist">${list.map(([k, n]) => `<button role="tab" data-act="tab" data-v="${key}:${k}" aria-selected="${memo[key] === k}">${esc(n)}</button>`).join('')}</div>`;
   const tabAct = v => { const [k, x] = v.split(':'); memo[k] = x; refresh(); };
@@ -101,12 +104,12 @@ export function initUI(ctx) {
         foot: show_ ? '' : `<button class="btn navy" data-act="restore">${ico('i-check')}確認</button>`,
         acts: {
           tab: tabAct,
-          copy: () => navigator.clipboard?.writeText(code).then(() => ctx.toast('コピーしました')).catch(() => ctx.toast('長押しでコピーしてください')),
+          copy: () => { if (!navigator.clipboard) return ctx.toast('長押しでコピーしてください'); navigator.clipboard.writeText(code).then(() => ctx.toast('コピーしました'), () => ctx.toast('長押しでコピーしてください')); },
           restore: (_, b) => {
-            const v = $('rc').value.trim(), i = v.indexOf('.'); if (i < 0) return ctx.toast('合言葉の形が違います');
+            const pass = S.parsePass($('rc').value); if (!pass) return ctx.toast('合言葉の形が違います');
             const old = ctx.cred();
             busyBtn(b, async () => {
-              ctx.setCred({ id: v.slice(0, i), secret: v.slice(i + 1) }, true);
+              ctx.setCred(pass, true);
               try { await ctx.call('state'); } catch (e) { ctx.setCred(old, true); throw e; }
               ctx.setCred(ctx.cred()); close(); ctx.boot(); ctx.toast('おかえりなさい！');
             });
@@ -253,7 +256,7 @@ export function initUI(ctx) {
     // Board 06 出撃準備
     prep: (id, v) => {
       const p = (memo.targets || []).find(x => x.id === id); if (!p) return SCREENS.sortie(null, v);
-      const cs = S.capStatus(v, ctx.now()), gate = S.attackGate(v, p, ctx.now()), e = Math.floor(v.st.r.e || 0), need = G.ENERGY.battle;
+      const cs = S.capStatus(v, ctx.now()), gate = S.attackGate(v, p, ctx.now()), e = Math.floor(ctx.disp().e || 0), need = G.ENERGY.battle;
       return {
         title: '出撃準備',
         body: `<p class="lead">部隊を編成して出撃します</p>${isleHead(p)}
@@ -267,7 +270,7 @@ export function initUI(ctx) {
           ${gate.ok ? '' : `<p class="warn" style="margin-top:8px">${esc(gate.why === 'エネルギーが足りない' ? 'エネルギーが足りません（フルメンで作れます）' : gate.why === '兵がいない' ? '兵がいません。兵舎で育てるか、隊長が休み終わるのを待ちましょう' : '相手は保護中です')}</p>`}
           <p class="muted" style="margin-top:8px">攻め込むと、自分の保護は消えます。偵察30秒のあと戦闘90秒。</p>`,
         foot: `<button class="btn" data-act="go" ${gate.ok ? '' : 'disabled'}>${ico('i-swords')}出撃する</button>`,
-        acts: { go: (_, b) => { b.disabled = true; ctx.battle(p.id, p.name).finally(() => { memo.targets = null; }); } }
+        acts: { go: (_, b) => { b.disabled = true; ctx.battle(p.id, p.name).catch(() => ctx.toast('戦闘を始められませんでした')).finally(() => { memo.targets = null; }); } }
       };
     },
     // Board 08 守りの記録

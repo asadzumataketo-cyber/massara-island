@@ -147,6 +147,10 @@ function peopleUpdate(dt) {
 let first = true, ui = null;
 function apply(j) {
   const prevLv = V0 ? V0.st.lv : -1;
+  if (S.islandSwitched(V0, j)) { // データ連携で別の島になった：地形と資源の模型を作り直す
+    T = null; first = true;
+    for (let k = 0; k < N * N; k++) { if (nodeO[k]) { scene.remove(nodeO[k]); nodeO[k] = null; } nodeKey[k] = ''; }
+  }
   V0 = j; recvAt = Date.now();
   if (!T) T = G.genIsland(j.st.seed);
   if (first || prevLv !== j.st.lv) { paintTiles(); fogRing.scale.setScalar(G.LV[j.st.lv].r); fogRing.visible = j.st.lv < G.LV.length - 1; }
@@ -362,3 +366,4 @@ requestAnimationFrame(loop);
 boot();
 // 戦闘画面（battle-view.js の openBattle）に渡すもの
 export { call, scene, cam, ctr };
+export const terrain = () => T; // 確認用：今の島の地形

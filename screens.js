@@ -114,3 +114,19 @@ export function canPlace(st, T, k, kind, now) {
   if (BD[kind].shore && !nb(k).some(j => !isLand(T[j]))) return no('水辺のとなりに建てよう');
   return { ok: true, why: '' };
 }
+
+// Esc キーの扱い。page：{ id, back, acts }。案内は飛ばして召喚へ進む。もどれない画面（神託召喚など）では何もしない
+export function escAction(page) {
+  if (!page || page.id === 'title') return 'none';
+  if (page.back === false) return page.acts && page.acts.skip ? 'skip' : 'none';
+  return 'back';
+}
+
+// データ連携で別の島に切り替わったか（地形を作り直す目安）
+export const islandSwitched = (prev, next) => !!prev && prev.st.seed !== next.st.seed;
+
+// 合言葉「id.secret」を分ける。形が違えば null
+export function parsePass(s) {
+  const v = String(s || '').trim(), i = v.indexOf('.');
+  return i > 0 && i < v.length - 1 ? { id: v.slice(0, i), secret: v.slice(i + 1) } : null;
+}

@@ -196,3 +196,25 @@ test('結果の題字：撤退した／勝ち（50%以上）／時間切れ、�
   assert.equal(resultKind({ quit: false, pct: 49, sent: true }), '時間切れ');
   assert.equal(resultKind({ quit: false, pct: 70, sent: false }), '通信エラー');
 });
+
+test('Esc：案内は飛ばす（召喚へ進む）、神託召喚・召喚結果・タイトルでは何もしない、ふつうの画面はもどる', () => {
+  assert.equal(S.escAction({ id: 'onboard', back: false, acts: { skip() {} } }), 'skip');
+  assert.equal(S.escAction({ id: 'summon', back: false, acts: { go() {} } }), 'none');
+  assert.equal(S.escAction({ id: 'summonRes', back: false, acts: { ok() {} } }), 'none');
+  assert.equal(S.escAction({ id: 'title', back: false, acts: {} }), 'none');
+  assert.equal(S.escAction({ id: 'build', acts: {} }), 'back');
+  assert.equal(S.escAction(null), 'none');
+});
+
+test('島の切り替え：前の島と seed が違えば地形を作り直す', () => {
+  assert.equal(S.islandSwitched(null, { st: { seed: 5 } }), false, '最初の受け取りは切り替えではない');
+  assert.equal(S.islandSwitched({ st: { seed: 5 } }, { st: { seed: 5 } }), false);
+  assert.equal(S.islandSwitched({ st: { seed: 5 } }, { st: { seed: 9 } }), true);
+});
+
+test('合言葉の分解：「id.secret」の形だけ受け付け、前後の空白は無視する', () => {
+  assert.deepEqual(S.parsePass('  abc-1.s3cr.et '), { id: 'abc-1', secret: 's3cr.et' });
+  assert.equal(S.parsePass('ドットなし'), null);
+  assert.equal(S.parsePass('.secretだけ'), null);
+  assert.equal(S.parsePass('idだけ.'), null);
+});
