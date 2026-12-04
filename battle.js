@@ -5,7 +5,10 @@
 import { N, rng, isLand, nb, cap, addLog, BD, RES } from './rules.js';
 
 export const TICK_HZ = 10;
-export const BATTLE_TICKS = 900;
+export const SCOUT_TICKS = 300;  // 偵察30秒（誰も動かない）
+export const BATTLE_TICKS = 900; // 戦闘90秒（最初の put か偵察の終わりの早いほうから数える）
+export const EXT_TICKS = 300;    // 締め切り後の増援（延長）30秒。1回だけ
+export const MAX_TICKS = SCOUT_TICKS + BATTLE_TICKS + EXT_TICKS; // 1戦の最長
 export const MAX_CMDS = 900;   // run が読む指示の上限
 export const MAX_FIELD = 60;   // 戦場に同時に出せる攻める側の数
 export const DEF_MAX = 30;     // 小屋から出てくる守備兵の上限
@@ -65,6 +68,7 @@ export function createBattle(snap, seed, army) {
     tick: 0, seed: seed | 0, T: snap.T, units: [], blds: [], fx: [], fallen: [],
     left: { mars: cnt(tr.mars), diana: cnt(tr.diana), inf: cnt(tr.inf), cap: CK.includes(a.cap) ? a.cap : null },
     quit: false, nid: 1, ver: 0,
+    start: -1, ext: 0, clock: BATTLE_TICKS, scout: SCOUT_TICKS, // start=戦闘の時計が始まったコマ（-1 は偵察中）
     at: new Array(N * N).fill(-1),          // タイル → 立っている建物の番号
     dist: new Int16Array(N * N), prev: new Int16Array(N * N), q: new Int16Array(N * N)
   };
@@ -115,8 +119,24 @@ export function canDeploy(b, u, k) {
   return isLand(T[k]) && b.at[k] < 0 && nb(k).some(j => T[j] === 'sea');
 }
 
+// 時計の表示用の値（残りコマ）を今のコマに合わせる
+function clockUp(b) {
+  if (b.start < 0) { b.scout = Math.max(0, SCOUT_TICKS - b.tick); b.clock = BATTLE_TICKS; return; }
+  b.scout = 0; b.clock = Math.max(0, endTick(b) - b.tick);
+}
+const endTick = b => b.start + BATTLE_TICKS + (b.ext ? EXT_TICKS : 0);
+const standing = b => b.blds.some(o => o.t !== 'wall' && o.hp > 0);
+
+// 延長できるか：戦闘の時計が0になったそのコマで、まだ全部壊しておらず、撤退しておらず、手持ちの兵か隊長が残っている（1回だけ）
+export function canExt(b) {
+  const l = b.left;
+  return !b.ext && !b.quit && b.start >= 0 && b.tick === b.start + BATTLE_TICKS && standing(b) && !!(l.mars || l.diana || l.inf || l.cap);
+}
+
 export function command(b, cmd) {
-  if (!cmd || typeof cmd !== 'object' || cmd.c !== b.tick || isOver(b)) return;
+  if (!cmd || typeof cmd !== 'object' || cmd.c !== b.tick) return;
+  if (cmd.a === 'ext') { if (canExt(b)) { b.ext = 1; clockUp(b); } return; }
+  if (isOver(b)) return;
   const a = cmd.a, k = cmd.k;
   if (a === 'quit') { b.quit = true; return; }
   if (!Number.isInteger(k) || k < 0 || k >= N * N) return;
@@ -128,6 +148,7 @@ export function command(b, cmd) {
     for (const x of b.units) if (x.side === 'atk') on++;
     if (on >= MAX_FIELD) return;
     if (troop) b.left[u]--; else b.left.cap = null;
+    if (b.start < 0) { b.start = b.tick; clockUp(b); } // 最初の put で戦闘の時計が始まる
     addUnit(b, u, 'atk', k);
   } else if (a === 'go') {
     const c = b.units.find(x => x.side === 'atk' && CK.includes(x.u));
@@ -296,6 +317,10 @@ function actDef(b, u) {
 export function step(b) {
   if (isOver(b)) return;
   b.fx = [];
+  if (b.start < 0) {                            // 偵察中は誰も動かない
+    if (b.tick < SCOUT_TICKS) { b.tick++; if (b.tick === SCOUT_TICKS) b.start = SCOUT_TICKS; clockUp(b); return; }
+    b.start = b.tick;
+  }
   const jup = b.units.find(u => u.side === 'atk' && u.u === 'jupiter' && u.hp > 0) || null;
   for (const u of b.units) {
     if (u.hp <= 0) continue;
@@ -313,30 +338,32 @@ export function step(b) {
     b.units = b.units.filter(u => u.hp > 0);
   }
   b.tick++;
+  clockUp(b);
 }
 
 // 終わり：時間切れ・撤退・城壁以外の建物が全部壊れた・攻める側が全滅して手持ちも0
 export function isOver(b) {
-  if (b.tick >= BATTLE_TICKS || b.quit) return true;
-  if (!b.blds.some(o => o.t !== 'wall' && o.hp > 0)) return true;
+  if (b.quit || b.tick >= MAX_TICKS || (b.start >= 0 && b.tick >= endTick(b))) return true;
+  if (!standing(b)) return true;
   const l = b.left;
   return !b.units.some(u => u.side === 'atk') && !l.mars && !l.diana && !l.inf && !l.cap;
 }
 
 // サーバー用：記録された指示をコマ順に当てながら最後まで進める（指示は先頭から MAX_CMDS 件まで）
+// 各コマで先に指示を当ててから終わりを判定する（時計0のコマの ext を受けるため）
 export function run(snap, seed, army, cmds) {
   const b = createBattle(snap, seed, army), by = [];
   const list = Array.isArray(cmds) ? cmds.slice(0, MAX_CMDS) : [];
   for (const c of list) {
-    if (!c || typeof c !== 'object' || !Number.isInteger(c.c) || c.c < 0 || c.c >= BATTLE_TICKS) continue;
+    if (!c || typeof c !== 'object' || !Number.isInteger(c.c) || c.c < 0 || c.c >= MAX_TICKS) continue;
     (by[c.c] || (by[c.c] = [])).push(c);
   }
-  while (!isOver(b)) {
+  for (;;) {
     const l = by[b.tick];
     if (l) for (const c of l) command(b, c);
+    if (isOver(b)) return b;
     step(b);
   }
-  return b;
 }
 
 // ---- 結果の計算と、最新の状態への反映 ----
@@ -356,7 +383,7 @@ export function summary(b) {
     if (f.side === 'def') { defLost[f.u]++; continue; }
     if (CK.includes(f.u)) { capDown = true; used.cap = f.u; } else { lost[f.u]++; used[f.u]++; }
   }
-  return { pct: total > 0 ? Math.floor(lostHp * 100 / total) : 0, lost, capDown, used, defLost };
+  return { pct: total > 0 ? Math.floor(lostHp * 100 / total) : 0, lost, capDown, used, defLost, ext: b.ext ? 1 : 0 };
 }
 
 // 最新の状態（写しではない）へ結果を当てる。trophies は増減の値（0未満の丸めは保存する側で行う）

@@ -1,6 +1,6 @@
 // まっさら島：サーバーと画面で共有するルール。数値を変えるときはここだけ直す。
 export const N = 26, C0 = (N - 1) / 2;
-export const RES = { w: '木', s: '石', f: '食料', i: '鉄' };
+export const RES = { w: '木', s: '石', f: '食料', i: '鉄', e: 'エネルギー' };
 export const BD = {
   hut:      { n: '小屋', d: 'はじまりの小屋。2人住める', cost: {}, cap: 2, hide: 1 },
   house:    { n: '家', d: '村人が2人住める', cost: { w: 10, s: 4 }, cap: 2 },
@@ -15,13 +15,19 @@ export const BD = {
   mine:     { n: '鉱山', d: '鉄を掘る（鉄3/分）', cost: { w: 20, s: 15 }, job: 'i', rate: 3, lv: 1 },
   barracks: { n: '兵舎', d: '村人1人が兵を育てる（育てる兵の種類を選べる）', cost: { w: 25, s: 20, i: 5 }, job: 'army', lv: 1 },
   wall:     { n: 'ムールス', d: '兵の進路をふさぐ', cost: { s: 6 }, wall: 1 },
+  fulmen:   { n: 'フルメン', d: '戦いに使うエネルギーを作る', cost: { w: 20, s: 20, i: 5 }, energy: 1 },
   onsen:    { n: '温泉', d: '掘ったら湧いた。家出しなくなる', cost: {}, hide: 1, happy: 1 }
 };
 export const LV = [{ r: 5.6 }, { r: 7.8, c: { w: 30, s: 20, f: 10 } }, { r: 10, c: { w: 80, s: 60, f: 40 } }, { r: 13, c: { w: 150, s: 120, f: 80, i: 15 } }];
 export const EAT = 0.4;            // 村人1人の食料/分
 export const OFFLINE_MAX = 8 * 60; // 留守中に進む最大分数
 export const NEW_SHIELD_MIN = 120; // 新規プレイヤーの保護（分）
-export const RAID_SHIELD_MIN = 60; // 略奪された後の保護（分）
+export const RAID_SHIELD_MIN = 60; // 略奪された後の保護（分）。古い raid 用
+// 直接戦闘で攻められた側の保護（分）：壊された割合で段階を付ける
+export const shieldMin = pct => pct >= 50 ? 180 : pct >= 30 ? 60 : 0;
+// エネルギー：直接戦闘の開始と、締め切り後の増援（延長）に使う
+export const ENERGY = { battle: 10, ext: 15 };
+export const E0 = 20; // 最初のエネルギー
 export const NAMES = ['たけし','ゆうと','はると','さくら','ひなた','そうた','みお','けんじ','あおい','りく','ゆい','だいち','こはる','しょう','まな','げんさん','とめ','ポチ','ジョン','かつお','まさる','のぞみ','ごんた','すずめ','てつ','ひろし','ちよ','ぼんじり','ゆきち','まめ'];
 // 兵の種類。cost は1人ぶんの素材、mins は1人育つのにかかる分数（表示名は仮）
 export const TROOPS = {
@@ -78,6 +84,7 @@ export function amt(st, T, k, now) { // 資源の残り
 }
 export function fishable(st, T, k) { return (T[k] === 'water' || T[k] === 'sea') && nb(k).some(j => isLand(T[j]) && isOpen(st, j)); }
 export const cap = st => 50 + st.blds.reduce((a, b) => a + (BD[b.t].store || 0), 0);
+export const ecap = st => 60 + 40 * count(st, 'fulmen'); // エネルギーの上限
 export const homes = st => st.blds.reduce((a, b) => a + (BD[b.t].cap || 0), 0);
 export const count = (st, t) => st.blds.filter(b => b.t === t).length;
 export const army = st => Object.values(st.troops).reduce((a, n) => a + n, 0);
@@ -85,14 +92,14 @@ export const defense = st => count(st, 'tower') * 4 + Math.floor(army(st) * 1.5)
 // 仕事：建物の並び順に、村人の数だけ働く
 export function workers(st) { const jobs = []; st.blds.forEach((b, i) => { if (BD[b.t].job) jobs.push(i); }); return jobs.slice(0, st.v.length); }
 export function rates(st) { // 1分あたり
-  const r = { w: 0, s: 0, f: -st.v.length * EAT, i: 0, army: 0 };
+  const r = { w: 0, s: 0, f: -st.v.length * EAT, i: 0, e: count(st, 'fulmen') * BD.fulmen.energy, army: 0 };
   for (const i of workers(st)) { const b = st.blds[i], d = BD[b.t]; if (d.job === 'army') r.army += 1 / TROOPS[b.train || 'mars'].mins; else r[d.job] += d.rate; }
   return r;
 }
 export const can = (st, c) => Object.entries(c).every(([r, n]) => (st.r[r] || 0) >= n);
 export const pay = (st, c) => Object.entries(c).forEach(([r, n]) => { st.r[r] -= n; });
 export function newState(seed, name) {
-  return { seed, name, r: { w: 5, s: 0, f: 20, i: 0 }, blds: [{ t: 'hut', k: HOME }], v: ['たけし', 'さくら'], troops: { mars: 0, diana: 0, inf: 0 }, captain: null, capRest: 0, g0: 0, lv: 0, t: {}, last: Date.now(), acc: { grow: 0, starve: 0, inc: 0 }, log: [], g: 0, gq: [0, 0], cd: {}, scout: {} };
+  return { seed, name, r: { w: 5, s: 0, f: 20, i: 0, e: E0 }, blds: [{ t: 'hut', k: HOME }], v: ['たけし', 'さくら'], troops: { mars: 0, diana: 0, inf: 0 }, captain: null, capRest: 0, g0: 0, lv: 0, t: {}, last: Date.now(), acc: { grow: 0, starve: 0, inc: 0 }, log: [], g: 0, gq: [0, 0], cd: {}, scout: {} };
 }
 // 古い保存データを今の形にする（その場で書き換えて返す。何度かけても同じ）
 export function migrate(st) {
@@ -101,6 +108,7 @@ export function migrate(st) {
   if (st.captain === undefined) st.captain = null;
   if (st.capRest === undefined) st.capRest = 0;
   if (st.g0 === undefined) st.g0 = 0;
+  if (st.r.e === undefined) st.r.e = E0;
   for (const b of st.blds) if (b.t === 'barracks' && !b.train) b.train = 'mars';
   return st;
 }
@@ -120,7 +128,7 @@ export function settle(st, T, now, rnd) {
   let mins = Math.min(OFFLINE_MAX, Math.max(0, (now - st.last) / 60000));
   st.last = now;
   let events = 0;
-  const C = cap(st);
+  const C = cap(st), EC = ecap(st), eRate = count(st, 'fulmen') * BD.fulmen.energy;
   while (mins > 1e-6) {
     const m = Math.min(1, mins); mins -= m;
     const ws = workers(st);
@@ -132,6 +140,7 @@ export function settle(st, T, now, rnd) {
         while (b.p >= 1 - 1e-9) { b.p -= 1; if (can(st, tr.cost)) { pay(st, tr.cost); st.troops[key]++; } }
       } else st.r[d.job] = Math.min(C, st.r[d.job] + d.rate * m);
     }
+    if (eRate) st.r.e = Math.min(EC, (st.r.e || 0) + eRate * m); // フルメンは村人がいなくても動く
     st.r.f -= st.v.length * EAT * m;
     const happy = st.blds.some(b => BD[b.t].happy);
     if (st.r.f < 0) {
@@ -142,7 +151,7 @@ export function settle(st, T, now, rnd) {
     st.acc.inc += m;
     if (st.acc.inc >= 4) { st.acc.inc = 0; if (events < 3) { events++; incident(st, T, now, rnd, happy); } }
   }
-  for (const r in st.r) st.r[r] = Math.max(0, Math.min(C, st.r[r]));
+  for (const r in st.r) st.r[r] = Math.max(0, Math.min(r === 'e' ? EC : C, st.r[r]));
 }
 function incident(st, T, now, rnd, happy) {
   const r = rnd(), C = cap(st);
@@ -170,3 +179,5 @@ export const GOALS = [
 ];
 export function checkGoals(st) { let n = 0; while (GOALS[st.g] && GOALS[st.g][1](st)) { st.g++; n++; const C = cap(st); st.r.w = Math.min(C, st.r.w + 10); st.r.f = Math.min(C, st.r.f + 10); addLog(st, '目標クリア！ ごほうびに木10・食料10'); } return n; }
 export const power = st => army(st) * 2 + st.v.length + st.blds.length;
+// 総合力（ランキングと相手選び）：建物ごとにレベル×10（レベルの無い建物は1）、島民1人5、兵1人2、防衛値、隊長30
+export const total = st => st.blds.reduce((a, b) => a + (b.lv || 1) * 10, 0) + st.v.length * 5 + army(st) * 2 + defense(st) + (st.captain ? 30 : 0);

@@ -22,14 +22,14 @@ async function load(id: string): Promise<Row> {
   return data as Row;
 }
 async function saveRow(row: Row, extra: Record<string, unknown> = {}) {
-  const { data, error } = await sb.from('isl_players').update({ st: row.st, ver: row.ver + 1, trophies: row.trophies, power: G.power(row.st), last_seen: iso(Date.now()), ...extra })
+  const { data, error } = await sb.from('isl_players').update({ st: row.st, ver: row.ver + 1, trophies: row.trophies, power: G.total(row.st), last_seen: iso(Date.now()), ...extra })
     .eq('id', row.id).eq('ver', row.ver).select('id');
   if (error) throw error; return (data || []).length === 1;
 }
 function view(row: Row) {
   const st = row.st, now = Date.now();
   // 古い画面との互換のため、返す st にだけ army を足す（保存データには書かない）。新しい画面に入れ替わったら外す
-  return { id: row.id, name: row.name, st: { ...st, army: G.army(st) }, now, rates: G.rates(st), cap: G.cap(st), homes: G.homes(st), def: G.defense(st), workers: G.workers(st), trophies: row.trophies, shield: Math.max(0, Date.parse(row.shield_until) - now), troops: st.troops, captain: st.captain, capRest: st.capRest, g0: st.g0 };
+  return { id: row.id, name: row.name, st: { ...st, army: G.army(st) }, now, rates: G.rates(st), cap: G.cap(st), ecap: G.ecap(st), total: G.total(st), homes: G.homes(st), def: G.defense(st), workers: G.workers(st), trophies: row.trophies, shield: Math.max(0, Date.parse(row.shield_until) - now), troops: st.troops, captain: st.captain, capRest: st.capRest, g0: st.g0 };
 }
 // 自分の島を読み込み→時間を進める→処理→保存（競合したらやり直し）
 async function mine(id: string, secret: string, fn: (st: any, T: string[], now: number, row: Row) => unknown) {
@@ -132,7 +132,8 @@ async function attack(id: string, secret: string, to: string, kind: 'scout' | 's
 }
 
 // ---- 直接戦闘 ----
-const BATTLE_MS = 120e3, BATTLE_GRACE_MS = 60e3;
+// 締めの時刻 ends_at は 開始＋偵察30秒＋戦闘90秒＋延長30秒の余地。締めの余裕は60秒
+const BATTLE_MS = (B.SCOUT_TICKS + B.BATTLE_TICKS + B.EXT_TICKS) * 1000 / B.TICK_HZ, BATTLE_GRACE_MS = 60e3;
 type BRow = { id: string; attacker: string; defender: string; seed: number; snap: any; army: any; ends_at: string; done: boolean; result: any };
 const BCOLS = 'id,attacker,defender,seed,snap,army,ends_at,done,result';
 
@@ -155,6 +156,8 @@ async function battleStart(id: string, secret: string, to: string) {
     const wait = (A.cd[key] || 0) - now; if (wait > 0) fail('あと' + Math.ceil(wait / 60000) + '分待ってください');
     const cap = A.captain && A.capRest <= now ? A.captain : null;
     if (G.army(A) < 1 && !cap) fail('兵がいません。兵舎で育てよう');
+    if (!G.can(A, { e: G.ENERGY.battle })) fail('エネルギーが足りません（フルメンで作れます）');
+    G.pay(A, { e: G.ENERGY.battle });
     const army = { troops: { mars: A.troops.mars, diana: A.troops.diana, inf: A.troops.inf }, cap };
     const snap = B.snapshot(d.st, T(d.st.seed));
     const seed = crypto.getRandomValues(new Uint32Array(1))[0] | 0;
@@ -166,7 +169,7 @@ async function battleStart(id: string, secret: string, to: string) {
     A.cd[key] = now + 10 * 60e3;
     const aExtra = { shield_until: iso(now) };
     if (!await saveRow(a, aExtra)) { // まれな競合：自分側だけ読み直して反映（成功するまで数回）
-      await retrySave(id, now, aExtra, st => { st.cd[key] = A.cd[key]; });
+      await retrySave(id, now, aExtra, st => { st.cd[key] = A.cd[key]; st.r.e = Math.max(0, st.r.e - G.ENERGY.battle); });
     }
     return { bid: (ins as any).id, seed, snap, army, endsAt };
   }
@@ -197,20 +200,25 @@ async function finishBattle(bt: BRow, cmds: unknown) {
   }
   let defSaved = false; // 守る側へ反映し終えたか（反映後は done=false に戻さない＝2回反映しない）
   try {
-    const sum = B.summary(B.run(bt.snap, bt.seed, bt.army, cmds));
+    const list = Array.isArray(cmds) ? cmds.slice(0, B.MAX_CMDS) : [];
+    const full = B.summary(B.run(bt.snap, bt.seed, bt.army, list));
+    let noExt: any = null; // 延長の分のエネルギーが足りない時の、ext を除いた再現
     for (let tries = 0; tries < 4; tries++) {
       const [a, d] = await Promise.all([load(bt.attacker), load(bt.defender)]);
       const now = Date.now();
       G.settle(a.st, T(a.st.seed), now, Math.random); G.settle(d.st, T(d.st.seed), now, Math.random);
+      let sum = full;
+      if (sum.ext && !G.can(a.st, { e: G.ENERGY.ext })) sum = noExt || (noExt = B.summary(B.run(bt.snap, bt.seed, bt.army, list.filter((c: any) => !c || c.a !== 'ext'))));
+      if (sum.ext) G.pay(a.st, { e: G.ENERGY.ext }); // 締め切り後の増援（延長）の費用
       const r = B.applyResult(a.st, d.st, sum, Math.random, now, a.name);
       a.trophies = Math.max(0, a.trophies + r.trophies.att); d.trophies = Math.max(0, d.trophies + r.trophies.def);
       G.checkGoals(a.st);
-      const result = { pct: sum.pct, loot: r.loot, burnt: r.burnt, lost: sum.lost, trophies: r.trophies };
+      const result = { pct: sum.pct, loot: r.loot, burnt: r.burnt, lost: sum.lost, trophies: r.trophies, ext: sum.ext };
       // 先に相手、次に自分を保存
       const dExtra: Record<string, unknown> = {};
       // 守る側の「戦闘中」を消す。ただし後から別の戦闘が始まっていたら（印の期限がこの戦闘より後）残す
       if (d.battle_until && Date.parse(d.battle_until) <= Date.parse(bt.ends_at) + BATTLE_GRACE_MS) dExtra.battle_until = null;
-      if (sum.pct >= 50) dExtra.shield_until = iso(now + G.RAID_SHIELD_MIN * 60e3); // 負けた守る側は保護
+      const sh = G.shieldMin(sum.pct); if (sh > 0) dExtra.shield_until = iso(now + sh * 60e3); // 攻められた側の保護（30〜49%は1時間、50%以上は3時間）
       if (!await saveRow(d, dExtra)) continue;
       defSaved = true;
       // 結果を先に書く（以後は2回目の battle_end もこの結果を返す）
@@ -255,12 +263,12 @@ Deno.serve(async (req) => {
       const name = cleanName(b.name); if (!name) fail('島の名前を入れてください');
       const secret = crypto.randomUUID() + crypto.randomUUID();
       const st = G.newState((Math.random() * 1e9) | 0, name);
-      const { data, error } = await sb.from('isl_players').insert({ secret_hash: await sha(secret), name, st, power: G.power(st), shield_until: iso(Date.now() + G.NEW_SHIELD_MIN * 60e3) }).select('id,name,st,ver,trophies,shield_until').single();
+      const { data, error } = await sb.from('isl_players').insert({ secret_hash: await sha(secret), name, st, power: G.total(st), shield_until: iso(Date.now() + G.NEW_SHIELD_MIN * 60e3) }).select('id,name,st,ver,trophies,shield_until').single();
       if (error) throw error;
       return J({ ...view(data as Row), secret });
     }
     if (act === 'ranking') {
-      const { data } = await sb.from('isl_players').select('id,name,trophies,power').order('trophies', { ascending: false }).order('power', { ascending: false }).limit(20);
+      const { data } = await sb.from('isl_players').select('id,name,trophies,power').order('power', { ascending: false }).order('trophies', { ascending: false }).limit(20);
       return J({ list: data || [] });
     }
     const id = String(b.id || ''), secret = String(b.secret || '');
@@ -328,7 +336,7 @@ Deno.serve(async (req) => {
       if ((await load(id)).secret_hash !== await sha(secret)) fail('ログイン情報が違います');
       await sweepExpired(id);
       const me = await load(id);
-      const now = Date.now(), myP = G.power(me.st);
+      const now = Date.now(), myP = G.total(me.st);
       const { data } = await sb.from('isl_players').select('id,name,trophies,power,shield_until,last_seen').neq('id', id).order('last_seen', { ascending: false }).limit(200);
       const { data: hits } = await sb.from('isl_raids').select('attacker,created_at').eq('defender', id).gte('created_at', iso(now - 24 * 3600e3));
       const revenge = new Set((hits || []).map(h => h.attacker));

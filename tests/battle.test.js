@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { genIsland, N, HOME, isLand, nb } from '../rules.js';
-import { UNIT, DEFS, snapshot, createBattle, canDeploy, command, step, isOver, run, BATTLE_TICKS } from '../battle.js';
+import { UNIT, DEFS, snapshot, createBattle, canDeploy, command, step, isOver, run, summary, canExt, BATTLE_TICKS, SCOUT_TICKS, EXT_TICKS } from '../battle.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const T = genIsland(42);
@@ -61,7 +61,8 @@ test('決定性：同じ入力なら同じ結果、種を変えると癖の出�
 
 test('指示なしなら何も壊れない', () => {
   const b = run(snapshot(smallDef(), T), 1, army(), []);
-  assert.equal(b.tick, BATTLE_TICKS);
+  // Task 11：誰も置かなければ偵察30秒が丸ごと過ぎてから90秒の時計が回る
+  assert.equal(b.tick, SCOUT_TICKS + BATTLE_TICKS);
   for (const o of b.blds) assert.equal(o.hp, o.max, o.t + ' が減っている');
 });
 
@@ -253,5 +254,140 @@ test('最悪の規模でも速い：兵40体・設備40個・900コマで 300ms 
   const b = run(snap, 11, JSON.parse(JSON.stringify(A)), cmds);
   const ms = Number(process.hrtime.bigint() - t0) / 1e6;
   console.log('最悪規模の run:', ms.toFixed(1), 'ms, コマ', b.tick);
+  assert.ok(ms < 300, ms + 'ms');
+});
+
+// ---- Task 11：偵察・時計・延長 ----
+test('値：偵察300コマ・戦闘900コマ・延長300コマ', () => {
+  assert.equal(SCOUT_TICKS, 300);
+  assert.equal(BATTLE_TICKS, 900);
+  assert.equal(EXT_TICKS, 300);
+});
+
+test('偵察中は誰も動かず、時計は止まっている', () => {
+  const snap = snapshot(smallDef({ mars: 3, diana: 0, inf: 0 }), T);
+  const b = createBattle(snap, 1, army());
+  assert.equal(b.clock, BATTLE_TICKS);
+  assert.equal(b.scout, SCOUT_TICKS);
+  const before = JSON.stringify({ units: b.units, blds: b.blds });
+  for (let i = 0; i < 100; i++) step(b);
+  assert.equal(JSON.stringify({ units: b.units, blds: b.blds }), before);
+  assert.equal(b.clock, BATTLE_TICKS);
+  assert.equal(b.scout, SCOUT_TICKS - 100);
+});
+
+test('最初の put で時計が始まる', () => {
+  const snap = snapshot(smallDef(), T);
+  const b = createBattle(snap, 1, army());
+  for (let i = 0; i < 50; i++) step(b);
+  const k = spots(b, 'mars', HOUSE, 1)[0];
+  command(b, { c: 50, a: 'put', u: 'mars', k });
+  assert.equal(b.start, 50);
+  assert.equal(b.scout, 0);
+  step(b);
+  assert.equal(b.clock, BATTLE_TICKS - 1);
+  while (!isOver(b)) step(b);
+  assert.ok(b.tick <= 50 + BATTLE_TICKS);
+});
+
+test('誰も置かなければ300コマ目から時計が始まり、守りも動き出す', () => {
+  const snap = snapshot(smallDef(), T);
+  const b = createBattle(snap, 1, army());
+  for (let i = 0; i < SCOUT_TICKS; i++) step(b);
+  assert.equal(b.start, SCOUT_TICKS);
+  assert.equal(b.clock, BATTLE_TICKS);
+  assert.equal(b.scout, 0);
+  step(b);
+  assert.equal(b.clock, BATTLE_TICKS - 1);
+});
+
+// 手持ちを1人残して時計切れまで戦う島（城壁で囲った家は壊しきれない）
+function extSetup() {
+  const snap = walledSnap();
+  for (const o of snap.blds) o.hp = 100000;
+  const A = { troops: { mars: 2, diana: 0, inf: 0 }, cap: null };
+  const b0 = createBattle(snap, 4, JSON.parse(JSON.stringify(A)));
+  const k = spots(b0, 'mars', INNER, 1)[0];
+  return { snap, A, k, cmds: [{ c: 0, a: 'put', u: 'mars', k }] };
+}
+
+test('延長：時計0のコマの ext で300コマ延びる・summary に ext:1', () => {
+  const { snap, A, k, cmds } = extSetup();
+  const base = run(snap, 4, JSON.parse(JSON.stringify(A)), cmds);
+  assert.equal(base.tick, BATTLE_TICKS);
+  assert.equal(summary(base).ext, 0);
+  // 画面側：時計0のコマで canExt
+  const b = createBattle(snap, 4, JSON.parse(JSON.stringify(A)));
+  command(b, cmds[0]);
+  while (!isOver(b)) step(b);
+  assert.equal(canExt(b), true);
+  const ext = [...cmds, { c: BATTLE_TICKS, a: 'ext' }, { c: BATTLE_TICKS + 1, a: 'put', u: 'mars', k }];
+  const r = run(snap, 4, JSON.parse(JSON.stringify(A)), ext);
+  assert.equal(summary(r).ext, 1);
+  assert.equal(r.left.mars, 0, '延長中に置けない');
+  assert.ok(r.tick > BATTLE_TICKS && r.tick <= BATTLE_TICKS + EXT_TICKS);
+  // 決定的
+  assert.equal(state(run(snap, 4, JSON.parse(JSON.stringify(A)), ext)), state(r));
+});
+
+test('延長：違うコマ・2回目・手持ちなし・撤退後は効かない', () => {
+  const { snap, A, k, cmds } = extSetup();
+  for (const c of [BATTLE_TICKS - 1, BATTLE_TICKS + 1, 0]) {
+    const r = run(snap, 4, JSON.parse(JSON.stringify(A)), [...cmds, { c, a: 'ext' }]);
+    assert.equal(summary(r).ext, 0, 'c=' + c);
+    assert.equal(r.tick, BATTLE_TICKS);
+  }
+  const twice = run(snap, 4, JSON.parse(JSON.stringify(A)), [...cmds, { c: BATTLE_TICKS, a: 'ext' }, { c: BATTLE_TICKS + EXT_TICKS, a: 'ext' }]);
+  assert.equal(twice.tick, BATTLE_TICKS + EXT_TICKS, '2回目で延びた');
+  // 手持ちが0（2人とも置いた）
+  const both = [...cmds, { c: 1, a: 'put', u: 'mars', k }, { c: BATTLE_TICKS, a: 'ext' }];
+  const r2 = run(snap, 4, JSON.parse(JSON.stringify(A)), both);
+  assert.equal(summary(r2).ext, 0);
+  // 撤退した後
+  const q = run(snap, 4, JSON.parse(JSON.stringify(A)), [...cmds, { c: 10, a: 'quit' }, { c: 10, a: 'ext' }]);
+  assert.equal(summary(q).ext, 0);
+});
+
+test('延長：偵察から始めた時は「時計0のコマ」が後ろにずれる', () => {
+  const { snap, A, k } = extSetup();
+  const cmds = [{ c: 120, a: 'put', u: 'mars', k }, { c: 120 + BATTLE_TICKS, a: 'ext' }];
+  const r = run(snap, 4, JSON.parse(JSON.stringify(A)), cmds);
+  assert.equal(summary(r).ext, 1);
+  assert.equal(r.tick, 120 + BATTLE_TICKS + EXT_TICKS);
+});
+
+test('延長：全部壊した後は延長できない', () => {
+  const snap = snapshot(smallDef({ mars: 0, diana: 0, inf: 0 }), T);
+  const b = createBattle(snap, 1, army());
+  for (const o of b.blds) if (o.t !== 'wall') { o.hp = 0; b.at[o.k] = -1; }
+  b.start = 0; b.tick = BATTLE_TICKS;
+  assert.equal(canExt(b), false);
+});
+
+test('最長の再現でも速い：兵40体・設備40個・偵察＋戦闘＋延長で 300ms 未満', () => {
+  const land = [];
+  for (let k = 0; k < N * N; k++) if (isLand(T[k]) && !nb(k).some(j => T[j] === 'sea')) land.push(k);
+  const kinds = ['tower', 'wall', 'house', 'wall', 'tower', 'hut', 'farm', 'wall'];
+  const blds = [];
+  for (let i = 0; i < 40; i++) blds.push({ t: kinds[i % kinds.length], k: land[(i * 7) % land.length] });
+  const uniq = [...new Map(blds.map(o => [o.k, o])).values()];
+  assert.equal(uniq.length, 40);
+  // 建物の hp を大きくして、時計切れ＋延長まで戦いが続くようにする（いちばん長くかかる形）
+  const snap = snapshot({ blds: uniq, troops: { mars: 4, diana: 4, inf: 4 } }, T);
+  for (const o of snap.blds) o.hp = 100000;
+  const A = { troops: { mars: 15, diana: 12, inf: 13 }, cap: 'jupiter' };
+  const b0 = createBattle(snap, 11, JSON.parse(JSON.stringify(A)));
+  const sp = spots(b0, 'mars', HOME, 200);
+  const cmds = [];
+  // 偵察を目いっぱい使ってから（299コマ目）置き始め、1人を残して時計0で延長、残りを置く
+  ['mars', 'diana', 'inf'].forEach(u => { for (let i = 0; i < A.troops[u] - (u === 'inf' ? 1 : 0); i++) cmds.push({ c: 299 + (cmds.length % 20), a: 'put', u, k: sp[(cmds.length * 5) % sp.length] }); });
+  cmds.push({ c: 299, a: 'put', u: 'jupiter', k: sp[0] });
+  cmds.push({ c: 299 + BATTLE_TICKS, a: 'ext' }, { c: 300 + BATTLE_TICKS, a: 'put', u: 'inf', k: sp[1] });
+  const t0 = process.hrtime.bigint();
+  const b = run(snap, 11, JSON.parse(JSON.stringify(A)), cmds);
+  const ms = Number(process.hrtime.bigint() - t0) / 1e6;
+  console.log('最長の再現の run:', ms.toFixed(1), 'ms, コマ', b.tick, 'ext', summary(b).ext, '兵の最大', 40);
+  assert.equal(summary(b).ext, 1);
+  assert.equal(b.tick, SCOUT_TICKS - 1 + BATTLE_TICKS + EXT_TICKS); // 1499 コマ＝最長
   assert.ok(ms < 300, ms + 'ms');
 });

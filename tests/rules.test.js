@@ -118,3 +118,75 @@ test('rates の兵の増える速さは兵の種類ごとの毎分の人数', ()
   st.v = ['a', 'b'];
   assert.equal(rates(st).army, 2 + 1);
 });
+
+// ---- Task 11：エネルギー・フルメン・保護の段階・総合力 ----
+import { ecap, total, shieldMin, ENERGY, defense as def2, RES, count } from '../rules.js';
+
+test('migrate 古い島はエネルギー20から', () => {
+  const st = oldState();
+  delete st.r.e;
+  assert.equal(migrate(st).r.e, 20);
+  st.r.e = 7;
+  assert.equal(migrate(st).r.e, 7, '持っている分を上書きしない');
+});
+
+test('新しい島もエネルギー20から、表示名は「エネルギー」', () => {
+  assert.equal(newState(1, 'x').r.e, 20);
+  assert.equal(RES.e, 'エネルギー');
+});
+
+test('フルメンの定義：費用と説明', () => {
+  assert.equal(BD.fulmen.n, 'フルメン');
+  assert.equal(BD.fulmen.d, '戦いに使うエネルギーを作る');
+  assert.deepEqual(BD.fulmen.cost, { w: 20, s: 20, i: 5 });
+  assert.equal(BD.fulmen.hide, undefined);
+});
+
+test('フルメン1棟あたり毎分エネルギー1（rates と settle）', () => {
+  const st = newState(1, 'x');
+  st.blds.push({ t: 'fulmen', k: 1 }, { t: 'fulmen', k: 2 });
+  assert.equal(rates(st).e, 2);
+  assert.equal(rates(newState(1, 'y')).e, 0);
+  st.r.f = 50; st.r.e = 0; st.last = 0;
+  settle(st, [], 10 * 60000, () => 0.99);
+  assert.ok(Math.abs(st.r.e - 20) < 1e-6, String(st.r.e));
+});
+
+test('エネルギーの上限は 60＋フルメン1棟ごとに40', () => {
+  const st = newState(1, 'x');
+  assert.equal(ecap(st), 60);
+  st.blds.push({ t: 'fulmen', k: 1 });
+  assert.equal(ecap(st), 100);
+  st.r.e = 95; st.r.f = 500; st.last = 0;
+  settle(st, [], 30 * 60000, () => 0.99);
+  assert.equal(st.r.e, 100);
+  // 素材の上限（cap=50）では切られない
+  assert.ok(st.r.e > 50);
+});
+
+test('費用の数：戦闘10・延長15', () => {
+  assert.deepEqual(ENERGY, { battle: 10, ext: 15 });
+});
+
+test('攻められた側の保護：30未満なし・30〜49は1時間・50以上は3時間', () => {
+  assert.equal(shieldMin(0), 0);
+  assert.equal(shieldMin(29), 0);
+  assert.equal(shieldMin(30), 60);
+  assert.equal(shieldMin(49), 60);
+  assert.equal(shieldMin(50), 180);
+  assert.equal(shieldMin(100), 180);
+});
+
+test('総合力：建物ごとにレベル×10、島民5、兵2、防衛値、隊長30', () => {
+  const st = newState(1, 'x');
+  st.blds.push({ t: 'house', k: 1 }, { t: 'tower', k: 2 });
+  st.v = ['a', 'b', 'c'];
+  st.troops = { mars: 2, diana: 1, inf: 1 };
+  const d = def2(st);
+  assert.equal(total(st), 3 * 10 + 3 * 5 + 4 * 2 + d);
+  st.captain = 'jupiter';
+  assert.equal(total(st), 3 * 10 + 3 * 5 + 4 * 2 + d + 30);
+  st.blds[1].lv = 3;
+  assert.equal(total(st), 5 * 10 + 3 * 5 + 4 * 2 + d + 30);
+  assert.equal(count(st, 'tower'), 1);
+});
