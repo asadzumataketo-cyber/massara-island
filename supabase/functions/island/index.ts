@@ -2,6 +2,7 @@
 import { createClient } from 'jsr:@supabase/supabase-js@2';
 import * as G from './rules.js';
 import * as B from './battle.js';
+import * as P from './promo.js';
 
 const sb = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });
 const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
@@ -254,6 +255,55 @@ async function sweepExpired(id: string) {
   }
 }
 
+// ---- プロモコード ----
+const CODE_MSG: Record<string, string> = { none: 'コードが正しくありません', expired: 'このコードは期限が切れています', full: 'このコードは使える回数に達しました' };
+const BAD_CODE = 'コードが正しくありません', USED_CODE = 'このコードはもう使っています';
+async function redeem(id: string, secret: string, raw: unknown) {
+  // 連打対策（1分に10回まで）。数えた分は、コードが間違いでも保存する
+  await mine(id, secret, (st, _t, now) => { const w = P.takeToken(st.rq, now); if (!w) fail('操作が多すぎます。1分ほど待ってください'); st.rq = w; });
+  const code = P.normalizeCode(raw); if (!code) fail(BAD_CODE);
+  const readCode = async () => {
+    const { data, error } = await sb.from('isl_codes').select('code,reward,max_uses,uses,expires_at').eq('code', code).maybeSingle();
+    if (error) throw error; return data as any;
+  };
+  const row = await readCode();
+  const p0 = P.codeProblem(row, Date.now()); if (p0) fail(CODE_MSG[p0]);
+  if (!P.validReward(row.reward)) { console.error('bad reward', code); fail('このコードは今は使えません'); }
+  // 1) 使用記録（主キー (player, code) が二重取りを防ぐ）
+  const { error: ue } = await sb.from('isl_code_uses').insert({ player: id, code });
+  if (ue) { if ((ue as any).code === '23505') fail(USED_CODE); throw ue; }
+  const undoUse = () => sb.from('isl_code_uses').delete().eq('player', id).eq('code', code);
+  let bumped = false;
+  try {
+    // 2) uses を条件付きで+1（読んだ時の値のままなら更新。上限・期限は読み直して確かめる）
+    let cur = row;
+    for (let i = 0; i < 6 && !bumped; i++) {
+      const pr = P.codeProblem(cur, Date.now()); if (pr) fail(CODE_MSG[pr]);
+      const { data, error } = await sb.from('isl_codes').update({ uses: cur.uses + 1 }).eq('code', code).eq('uses', cur.uses).select('code');
+      if (error) throw error;
+      if ((data || []).length === 1) bumped = true; else cur = await readCode();
+    }
+    if (!bumped) fail('混み合っています。もう一度どうぞ');
+    // 3) 素材とアウルムを保存（競合したら読み直して当て直す）
+    let got: Record<string, number> = {};
+    await retrySave(id, Date.now(), {}, (st) => {
+      got = P.clipReward(st.r, row.reward, G.cap(st), G.ecap(st), st.c || 0);
+      for (const [k, n] of Object.entries(got)) { if (k === 'c') st.c = (st.c || 0) + n; else st.r[k] += n; }
+      G.addLog(st, P.logText(code, got, row.reward), false, Date.now());
+    });
+    return { ...view(await load(id)), out: { got } };
+  } catch (e) {
+    // 保存に失敗したら、使用記録を消し、加算した uses も戻す（もう一度使えるように）
+    await undoUse();
+    if (bumped) for (let i = 0; i < 6; i++) {
+      const c2 = await readCode(); if (!c2) break;
+      const { data } = await sb.from('isl_codes').update({ uses: Math.max(0, c2.uses - 1) }).eq('code', code).eq('uses', c2.uses).select('code');
+      if ((data || []).length === 1) break;
+    }
+    throw e;
+  }
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
   try {
@@ -331,6 +381,7 @@ Deno.serve(async (req) => {
       const out = (bt as BRow).attacker !== id || (bt as BRow).done ? (bt as BRow).result : await finishBattle(bt as BRow, expired(bt as BRow, Date.now()) ? [] : b.cmds); // 締め切り後に届いた指示は使わない
       return J({ ...view(await load(id)), out });
     }
+    if (act === 'redeem') return J(await redeem(id, secret, b.code));
     if (act === 'scout' || act === 'spy' || act === 'raid') return J(await attack(id, secret, String(b.to || ''), act));
     if (act === 'targets') {
       if ((await load(id)).secret_hash !== await sha(secret)) fail('ログイン情報が違います');

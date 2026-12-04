@@ -28,6 +28,8 @@ export const shieldMin = pct => pct >= 50 ? 180 : pct >= 30 ? 60 : 0;
 // エネルギー：直接戦闘の開始と、締め切り後の増援（延長）に使う
 export const ENERGY = { battle: 10, ext: 15 };
 export const E0 = 20; // 最初のエネルギー
+export const CUR = { c: 'アウルム' }; // ゲームだけの通貨 st.c の表示名
+export const COIN_MAX = 9999999; // アウルム（st.c）の上限。RES とは別の通貨（鍵は c）で、総合力には入れない
 export const NAMES = ['たけし','ゆうと','はると','さくら','ひなた','そうた','みお','けんじ','あおい','りく','ゆい','だいち','こはる','しょう','まな','げんさん','とめ','ポチ','ジョン','かつお','まさる','のぞみ','ごんた','すずめ','てつ','ひろし','ちよ','ぼんじり','ゆきち','まめ'];
 // 兵の種類。cost は1人ぶんの素材、mins は1人育つのにかかる分数（表示名は仮）
 export const TROOPS = {
@@ -99,7 +101,7 @@ export function rates(st) { // 1分あたり
 export const can = (st, c) => Object.entries(c).every(([r, n]) => (st.r[r] || 0) >= n);
 export const pay = (st, c) => Object.entries(c).forEach(([r, n]) => { st.r[r] -= n; });
 export function newState(seed, name) {
-  return { seed, name, r: { w: 5, s: 0, f: 20, i: 0, e: E0 }, blds: [{ t: 'hut', k: HOME }], v: ['たけし', 'さくら'], troops: { mars: 0, diana: 0, inf: 0 }, captain: null, capRest: 0, g0: 0, lv: 0, t: {}, last: Date.now(), acc: { grow: 0, starve: 0, inc: 0 }, log: [], g: 0, gq: [0, 0], cd: {}, scout: {} };
+  return { seed, name, r: { w: 5, s: 0, f: 20, i: 0, e: E0 }, c: 0, blds: [{ t: 'hut', k: HOME }], v: ['たけし', 'さくら'], troops: { mars: 0, diana: 0, inf: 0 }, captain: null, capRest: 0, g0: 0, lv: 0, t: {}, last: Date.now(), acc: { grow: 0, starve: 0, inc: 0 }, log: [], g: 0, gq: [0, 0], cd: {}, scout: {} };
 }
 // 古い保存データを今の形にする（その場で書き換えて返す。何度かけても同じ）
 export function migrate(st) {
@@ -109,6 +111,7 @@ export function migrate(st) {
   if (st.capRest === undefined) st.capRest = 0;
   if (st.g0 === undefined) st.g0 = 0;
   if (st.r.e === undefined) st.r.e = E0;
+  if (st.c === undefined) st.c = 0;
   for (const b of st.blds) if (b.t === 'barracks' && !b.train) b.train = 'mars';
   return st;
 }
