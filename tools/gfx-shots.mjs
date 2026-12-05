@@ -109,6 +109,16 @@ async function run(name, viewport) {
   log(`[${name}] 戦闘中 描画回数`, await calls(), 'fps(参考・ソフト描画)', await fps());
   await page.waitForTimeout(5000);
   await shot('fight2');
+  // 演出の見本：画面の真ん中に近い建物を、撮影の時だけ傷つけて（燃える）1棟は壊す（崩れる）。戦闘の結果には使わない
+  await page.evaluate(async () => {
+    const g = await import('/game.js'), b = window.__bv.openBattle.last.flow.b, N = 26, C0 = 12.5;
+    const near = b.blds.map((o, i) => { const v = new THREE.Vector3(o.k % N - C0, 0, (o.k / N | 0) - C0).project(g.cam); return { i, d: Math.hypot(v.x, v.y + .1) }; }).sort((a, c) => a.d - c.d);
+    near.slice(0, 4).forEach(({ i }, j) => { const o = b.blds[i]; o.hp = j === 0 ? 0 : Math.max(1, Math.round(o.max * (.1 + j * .1))); });
+  });
+  await page.waitForTimeout(450);
+  await shot('fx-collapse');
+  await page.waitForTimeout(1500);
+  await shot('fx-burn');
   // 撤退で結果へ
   await page.evaluate(() => { const q = document.getElementById('btQuit'); q.click(); q.click(); });
   await page.waitForFunction(() => !document.getElementById('btRes').hidden, null, { timeout: 20000 });
