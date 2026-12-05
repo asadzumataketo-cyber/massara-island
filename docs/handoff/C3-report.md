@@ -11,7 +11,7 @@ POST JSON: { "act": "delete_account", "id": "...", "secret": "...", "confirm": "
 成功: {"ok":true}。画面は成功後のみ端末の保存情報を消しタイトルへ戻す。
 
 ## 検品・保留
-- 純粋判定とSQLの形を検査するテストを追加。npm testの全件実行と実DBの競合テストは未実施（接続環境なし）。
+- 新規account.test.jsの3テストをNode 22で実行し、3件合格。ローカルの3対象ファイルとGitHub上のGit blob SHAが一致することを確認。既存テストを含むnpm test全件は未実行（リポジトリのcloneがネットワーク制限で不可、CI追加もAPIエラー）。実DBの競合テストも未実施。
 - 本番には反映していない。Claudeが検証DBでmigration適用、権限、外部キーと既存データ、並行するbattle_start/battle_end/raid/redeemとの競合を確認してから取り込むこと。
 - 既存戦闘精算は複数の独立したDB操作からなる。全ての操作との完全な原子性はこの変更だけでは保証できない。特に精算中にresultが書かれた直後の削除、旧raidとの競合を要確認。
 - done=trueかつresult=nullの故障記録は削除を保留する。運用側で修復が必要。
