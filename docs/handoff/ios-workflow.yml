@@ -33,18 +33,18 @@ jobs:
     environment: ios-release
     runs-on: macos-26
     timeout-minutes: 40
-    env:
-      BUNDLE_ID: ${{ vars.IOS_BUNDLE_ID }}
-      TEAM_ID: ${{ vars.IOS_TEAM_ID }}
-      CERTIFICATE: ${{ secrets.IOS_DISTRIBUTION_P12_BASE64 }}
-      CERT_PASSWORD: ${{ secrets.IOS_DISTRIBUTION_P12_PASSWORD }}
-      PROFILE: ${{ secrets.IOS_PROVISION_PROFILE_BASE64 }}
-      ASC_KEY: ${{ secrets.APP_STORE_CONNECT_API_KEY }}
-      ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
-      ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
     steps:
       - name: Check signing inputs
         id: keys
+        env:
+          BUNDLE_ID: ${{ vars.IOS_BUNDLE_ID }}
+          TEAM_ID: ${{ vars.IOS_TEAM_ID }}
+          CERTIFICATE: ${{ secrets.IOS_DISTRIBUTION_P12_BASE64 }}
+          CERT_PASSWORD: ${{ secrets.IOS_DISTRIBUTION_P12_PASSWORD }}
+          PROFILE: ${{ secrets.IOS_PROVISION_PROFILE_BASE64 }}
+          ASC_KEY: ${{ secrets.APP_STORE_CONNECT_API_KEY }}
+          ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
         shell: bash
         run: |
           if [ -z "$BUNDLE_ID" ] || [ "$BUNDLE_ID" = "com.example.insulalegionis" ] || [ -z "$TEAM_ID" ] || [ -z "$CERTIFICATE" ] || [ -z "$PROFILE" ] || [ -z "$ASC_KEY" ] || [ -z "$ASC_KEY_ID" ] || [ -z "$ASC_ISSUER_ID" ]; then
@@ -61,6 +61,8 @@ jobs:
           node-version: '22'
       - name: Build app
         if: steps.keys.outputs.ready == 'true'
+        env:
+          BUNDLE_ID: ${{ vars.IOS_BUNDLE_ID }}
         run: |
           if [ -f package-lock.json ]; then npm ci; else npm install; fi
           npm test
@@ -71,6 +73,12 @@ jobs:
           npx cap sync ios
       - name: Sign archive and export
         if: steps.keys.outputs.ready == 'true'
+        env:
+          BUNDLE_ID: ${{ vars.IOS_BUNDLE_ID }}
+          TEAM_ID: ${{ vars.IOS_TEAM_ID }}
+          CERTIFICATE: ${{ secrets.IOS_DISTRIBUTION_P12_BASE64 }}
+          CERT_PASSWORD: ${{ secrets.IOS_DISTRIBUTION_P12_PASSWORD }}
+          PROFILE: ${{ secrets.IOS_PROVISION_PROFILE_BASE64 }}
         shell: bash
         run: |
           set -euo pipefail
@@ -98,6 +106,10 @@ jobs:
           xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/Legionis.xcarchive" -exportPath "$RUNNER_TEMP/export" -exportOptionsPlist "$RUNNER_TEMP/export.plist"
       - name: Upload build for TestFlight
         if: steps.keys.outputs.ready == 'true'
+        env:
+          ASC_KEY: ${{ secrets.APP_STORE_CONNECT_API_KEY }}
+          ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
         shell: bash
         run: |
           set -euo pipefail
@@ -109,6 +121,8 @@ jobs:
           xcrun altool --upload-app -f "$IPA" -t ios --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID"
       - name: Remove signing material
         if: always() && steps.keys.outputs.ready == 'true'
+        env:
+          ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
         shell: bash
         run: |
           security delete-keychain "$RUNNER_TEMP/legionis.keychain-db" || true
