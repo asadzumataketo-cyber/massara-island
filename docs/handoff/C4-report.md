@@ -11,4 +11,4 @@
 すべてPOST JSON。id/secretは通常通り。report {target,reason:'name'|'cheat'|'other',note?:string}、block/unblock {target} は成功時 {ok:true}。blocks は {list:[{target,created_at}]}。rankingは個人化にid/secretを必ず添付すること。
 
 ## 検品・残作業
-新規tests/names.test.js、tests/safety.test.jsを追加。既存npm test全件・Deno型検査・SQL実DBテストは未実施。UI、本番Supabase、Claude側ファイルは変更なし。C3の検証と共に、検証環境でmigration適用・同時通報・ブロックからの直接アクセス・アカウント削除を確認してから取り込む。
+新規tests/names.test.js、tests/safety.test.jsの7件とC3の3件をローカルNode 22で実行し、10件合格。C4のテスト対象8ファイルとGitHubのblob SHA一致を確認。既存npm test全件・Deno型検査・SQL実DBテストは未実施。UI、本番Supabase、Claude側ファイルは変更なし。C3の検証と共に、検証環境でmigration適用・同時通報・ブロックからの直接アクセス・アカウント削除を確認してから取り込む。
