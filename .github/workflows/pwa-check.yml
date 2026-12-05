@@ -21,14 +21,11 @@ jobs:
         run: |
           node --input-type=module <<'NODE'
           import sharp from 'sharp';
-          import fs from 'node:fs';
           for(const [name,size] of [['pwa-192.png',192],['pwa-512.png',512],['pwa-maskable-512.png',512]]){
             const f='assets/ui/'+name;
             const m=await sharp(f).metadata();
             if(m.width!==size||m.height!==size||m.format!=='png') throw Error('size '+name);
-            const b=fs.readFileSync(f).toString('base64');
-            for(let i=0;i<b.length;i+=4096) console.log('PWA_PNG:'+name+':'+i+':'+b.slice(i,i+4096));
-            console.log('PWA_END:'+name+':'+b.length);
+            console.log(name, m.width, m.height);
           }
           NODE
       - uses: actions/upload-artifact@v4

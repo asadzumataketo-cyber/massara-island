@@ -13,10 +13,10 @@ manifest.webmanifest、sw.js、pwa-register.js、power.js、scripts/icons.mjs、
 4. HTTPSでiOS Safariの「共有→ホーム画面に追加」、Android Chromeでインストールを実機確認する。
 
 ## 注意点
-- PNG3点は生成スクリプトのみ。現環境ではsharpの取得とWebPの変換ができず、実際のPNGは未生成。インストール検証前に必ず生成する。
+- PNG3点はCIで実際に生成・検証してコミット済み。正式原画が届いたら同スクリプトで再生成する。
 - three.js/OrbitControlsとGoogle Fontsが現在CDN参照のため、完全オフラインでの起動は保証しない。C7のローカル同梱と合わせる。ゲームの状態・戦闘はオンライン必須。
 - 既存キャッシュを維持するため、静的ファイル変更時はバージョンを上げ、デプロイ順序を管理する。
-- tests/pwa.test.jsを3件追加。manifest値・許可リストの静的チェック済み。npm test全件、sharp、PWA実機、SWブラウザ動作は未実行。コードの本流と本番環境を変更していない。
+- tests/pwa.test.jsを3件追加。GitHub Actionsでnpm test全149件とPNGの寸法検査に合格。PWA実機、SWブラウザ動作は未実行。コードの本流と本番環境を変更していない。
 
 ## CIによる追記
 GitHub Actions run 47484160002 成功。元のapp-icon.webpからPNG3点を生成・寸法検査し、assets/ui/へ格納した。npm test全件成功（# tests 149 / # pass 149 / # fail 0）。実機検証とindex/gameへの接続は未実施。以前のPNG未生成・npm test未実施の記述はこの追記で更新する。
