@@ -16,6 +16,18 @@ export function fmtLeft(ms) {
   return mm + '分';
 }
 
+// 画面に出る開拓レベルは st.lv + 1（HUD の Lv と同じ）。rules の lv:1 は「Lv2」
+export const unlockText = lv => '開拓レベル' + (lv + 1);
+
+// HUD の狭い枠用：1時間59分 → 1:59
+export function fmtLeftShort(ms) {
+  if (!(ms > 0)) return '';
+  const m = Math.ceil(ms / 60000), d = Math.floor(m / 1440), h = Math.floor(m / 60);
+  if (d) return d + '日';
+  if (h) return h + ':' + String(m % 60).padStart(2, '0');
+  return m + '分';
+}
+
 export const armyTotal = v => army(v.st);
 export const troopRows = v => Object.entries(TROOPS).map(([k, t]) => ({ k, n: t.n, count: v.st.troops[k] || 0 }));
 
@@ -90,7 +102,7 @@ const DEF = new Set(['tower', 'wall', 'hideout', 'barracks', 'fulmen']);
 const NOTE = { hut: 'はじまりの小屋（建てられない）', onsen: '鉱山で掘ると湧くことがある' };
 export const buildCatalog = v => Object.entries(BD).map(([k, d]) => ({
   k, n: d.n, d: d.d, cost: d.cost, cat: DEF.has(k) ? 'def' : 'bld',
-  can: !d.hide, note: NOTE[k] || '', lock: d.lv && v.st.lv < d.lv ? '開拓レベル' + d.lv + 'で解放' : ''
+  can: !d.hide, note: NOTE[k] || '', lock: d.lv && v.st.lv < d.lv ? unlockText(d.lv) + 'で解放' : ''
 }));
 export const shortage = (cost, r) => Object.entries(cost).filter(([k, n]) => (r[k] || 0) < n).map(([k, n]) => ({ r: k, n: NAME[k], have: Math.floor(r[k] || 0), need: n }));
 

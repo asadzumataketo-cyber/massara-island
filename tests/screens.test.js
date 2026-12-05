@@ -1,6 +1,7 @@
 // 画面のつなぎ込み（screens.js）の検証：表示の決まりごと・画面の切り替え・押せる／押せないの判定
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import * as S from '../screens.js';
 import { GOALS, BD } from '../rules.js';
 import { energyAt } from '../battle-flow.js';
@@ -138,7 +139,10 @@ test('建設の一覧：15種すべて（ムールスを含む）。小屋と温
   assert.equal(wall.cat, 'def');
   assert.equal(c.find(x => x.k === 'hut').can, false);
   assert.equal(c.find(x => x.k === 'onsen').can, false);
-  assert.match(c.find(x => x.k === 'mine').lock, /開拓レベル1/);
+  // 札の「開拓レベルN」は HUD の Lv（st.lv + 1）と同じ数え方。rules の lv:1 は HUD では Lv2
+  assert.equal(c.find(x => x.k === 'mine').lock, '開拓レベル2で解放');
+  assert.equal(c.find(x => x.k === 'barracks').lock, '開拓レベル2で解放');
+  assert.equal(S.unlockText(1), '開拓レベル2');
 });
 
 test('素材が足りない時：足りない素材だけ、今の数と必要な数', () => {
@@ -217,4 +221,27 @@ test('合言葉の分解：「id.secret」の形だけ受け付け、前後の�
   assert.equal(S.parsePass('ドットなし'), null);
   assert.equal(S.parsePass('.secretだけ'), null);
   assert.equal(S.parsePass('idだけ.'), null);
+});
+
+test('HUDの保護の残り：狭い枠に収まる短い書き方', () => {
+  const H = 3600000;
+  assert.equal(S.fmtLeftShort(H + 59 * 60000), '1:59');
+  assert.equal(S.fmtLeftShort(3 * H), '3:00');
+  assert.equal(S.fmtLeftShort(25 * 60000), '25分');
+  assert.equal(S.fmtLeftShort(49 * H), '2日');
+  assert.equal(S.fmtLeftShort(0), '');
+});
+
+test('見た目の決まり（index.html）：ボタン内の画像は大きさが決まる・図鑑のタブは折れない・長い名前は文字の途中で折れない', () => {
+  const css = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  assert.match(css, /\.btn img\{[^}]*width:\d+px/);
+  assert.match(css, /\.tabs button\{[^}]*white-space:nowrap/);
+  assert.match(css, /\.capline b[^{]*\{[^}]*word-break:keep-all/);
+});
+
+test('知らせの置き場：戦闘中の知らせはホームに持ち越さず、目標の吹き出しと重ならない位置', () => {
+  const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  assert.match(html, /#toast\{[^}]*top:calc\(var\(--top\) \+ 216px\)/);
+  const bv = readFileSync(new URL('../battle-view.js', import.meta.url), 'utf8');
+  assert.match(bv, /const unhook = \(\) => \{[\s\S]*?\$\('toast'\)[\s\S]*?classList\.remove\('on'\)/);
 });

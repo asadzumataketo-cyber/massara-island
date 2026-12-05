@@ -197,7 +197,7 @@ export function initUI(ctx) {
           <div class="troops">${Object.keys(G.TROOPS).map(k => { const t = S.troopInfo(k); return `<div class="troop">${img(troopImg(k), t.n)}<b>${esc(t.n)}</b><span class="badge info">${esc(t.role)}</span>
             <dl><dt>攻撃</dt><dd>${t.dmg}</dd><dt>HP</dt><dd>${t.hp}</dd><dt>射程</dt><dd>${(t.range / 100).toFixed(1)}</dd><dt>時間</dt><dd>${t.mins}分</dd></dl><small class="muted">${esc(t.cost)}</small></div>`; }).join('')}</div>
           <div class="sec">育てる兵の切り替え</div>
-          ${bars.length ? bars.map(([b], n) => `<div class="bar"><h4>兵舎${bars.length > 1 ? n + 1 : ''}</h4>${trainSeg(b)}</div>`).join('') : `<div class="empty">兵舎がまだありません（開拓レベル1で建てられます）</div>`}
+          ${bars.length ? bars.map(([b], n) => `<div class="bar"><h4>兵舎${bars.length > 1 ? n + 1 : ''}</h4>${trainSeg(b)}</div>`).join('') : `<div class="empty">兵舎がまだありません（${S.unlockText(G.BD.barracks.lv)}で建てられます）</div>`}
           <div class="sec">部隊の内訳</div>${armyBox(v)}`,
         foot: bars.length ? '' : `<button class="btn navy" data-act="build">建設へ</button>`,
         acts: { train: (val, b) => doTrain(val, b), build: () => { memo.buildTab = 'def'; show('build'); } }
@@ -429,7 +429,7 @@ export function initUI(ctx) {
       $('hr' + k).classList.toggle('full', val >= cap);
     }
     set('hP', S.fmt(v.total)); set('hT', S.fmt(v.trophies)); set('hA', S.fmt(S.armyTotal(v)));
-    const sh = ctx.shieldLeft(); set('hS', sh > 0 ? S.fmtLeft(sh) : 'なし'); $('hSh').classList.toggle('on', sh > 0);
+    const sh = ctx.shieldLeft(); set('hS', sh > 0 ? S.fmtLeftShort(sh) : 'なし'); $('hSh').classList.toggle('on', sh > 0);
     const g = G.GOALS[st.g]; set('goal', g ? g[0] : '全部クリア！ 島を守りながら攻め込もう');
   }
 

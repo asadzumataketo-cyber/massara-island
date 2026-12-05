@@ -49,6 +49,7 @@ export async function openBattle({ call, scene, cam, ctr, to, name }) {
   const unhook = () => {
     ['gesturestart', 'gesturechange', 'contextmenu', 'selectstart'].forEach(t => document.removeEventListener(t, block));
     document.removeEventListener('touchmove', pinch);
+    clearTimeout(toast.t); const tt = $('toast'); if (tt) tt.classList.remove('on'); // 戦闘中の知らせをホームに持ち越さない
     document.body.classList.remove('battle'); ui.root.hidden = true; ui.load.hidden = true; active = false;
   };
 
