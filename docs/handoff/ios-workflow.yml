@@ -1,0 +1,115 @@
+name: iOS build
+on:
+  workflow_dispatch:
+    inputs:
+      upload:
+        description: '署名済みビルドをApp Store Connectへアップロードする'
+        type: boolean
+        default: false
+  push:
+    branches: ['chatgpt/C7']
+permissions:
+  contents: read
+jobs:
+  simulator:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: xcodebuild -version
+      - run: if [ -f package-lock.json ]; then npm ci; else npm install; fi
+      - run: npm test
+      - run: npm run build:www
+      - run: npx cap add ios --packagemanager SPM
+      - run: npm run prepare:ios
+      - run: npx cap sync ios
+      - run: xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/legionis-sim" CODE_SIGNING_ALLOWED=NO build
+  testflight:
+    if: github.event_name == 'workflow_dispatch' && inputs.upload == true
+    needs: simulator
+    environment: ios-release
+    runs-on: macos-26
+    timeout-minutes: 40
+    env:
+      BUNDLE_ID: ${{ vars.IOS_BUNDLE_ID }}
+      TEAM_ID: ${{ vars.IOS_TEAM_ID }}
+      CERTIFICATE: ${{ secrets.IOS_DISTRIBUTION_P12_BASE64 }}
+      CERT_PASSWORD: ${{ secrets.IOS_DISTRIBUTION_P12_PASSWORD }}
+      PROFILE: ${{ secrets.IOS_PROVISION_PROFILE_BASE64 }}
+      ASC_KEY: ${{ secrets.APP_STORE_CONNECT_API_KEY }}
+      ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+    steps:
+      - name: Check signing inputs
+        id: keys
+        shell: bash
+        run: |
+          if [ -z "$BUNDLE_ID" ] || [ "$BUNDLE_ID" = "com.example.insulalegionis" ] || [ -z "$TEAM_ID" ] || [ -z "$CERTIFICATE" ] || [ -z "$PROFILE" ] || [ -z "$ASC_KEY" ] || [ -z "$ASC_KEY_ID" ] || [ -z "$ASC_ISSUER_ID" ]; then
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "署名設定がないためアップロードは行いません"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v4
+        if: steps.keys.outputs.ready == 'true'
+      - uses: actions/setup-node@v4
+        if: steps.keys.outputs.ready == 'true'
+        with:
+          node-version: '22'
+      - name: Build app
+        if: steps.keys.outputs.ready == 'true'
+        run: |
+          if [ -f package-lock.json ]; then npm ci; else npm install; fi
+          npm test
+          node --input-type=module -e 'import fs from "node:fs";const p="capacitor.config.json",c=JSON.parse(fs.readFileSync(p));c.appId=process.env.BUNDLE_ID;fs.writeFileSync(p,JSON.stringify(c))'
+          npm run build:www
+          npx cap add ios --packagemanager SPM
+          npm run prepare:ios
+          npx cap sync ios
+      - name: Sign archive and export
+        if: steps.keys.outputs.ready == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          KC="$RUNNER_TEMP/legionis.keychain-db"
+          PW="$(openssl rand -hex 24)"
+          security create-keychain -p "$PW" "$KC"
+          security unlock-keychain -p "$PW" "$KC"
+          security set-keychain-settings -lut 3600 "$KC"
+          security list-keychains -d user -s "$KC" login.keychain-db
+          printf '%s' "$CERTIFICATE" | base64 -D > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -P "$CERT_PASSWORD" -A -t cert -f pkcs12 -k "$KC"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$PW" "$KC"
+          printf '%s' "$PROFILE" | base64 -D > "$RUNNER_TEMP/profile.mobileprovision"
+          security cms -D -i "$RUNNER_TEMP/profile.mobileprovision" > "$RUNNER_TEMP/profile.plist"
+          UUID=$(/usr/libexec/PlistBuddy -c 'Print :UUID' "$RUNNER_TEMP/profile.plist")
+          mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles" "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"
+          cp "$RUNNER_TEMP/profile.mobileprovision" "$HOME/Library/MobileDevice/Provisioning Profiles/$UUID.mobileprovision"
+          cp "$RUNNER_TEMP/profile.mobileprovision" "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles/$UUID.mobileprovision"
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/Legionis.xcarchive" DEVELOPMENT_TEAM="$TEAM_ID" CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="Apple Distribution" PROVISIONING_PROFILE_SPECIFIER="$UUID" CODE_SIGN_ENTITLEMENTS=App/App.entitlements CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" archive
+          /usr/libexec/PlistBuddy -c "Add :method string app-store-connect" "$RUNNER_TEMP/export.plist"
+          /usr/libexec/PlistBuddy -c "Add :teamID string $TEAM_ID" "$RUNNER_TEMP/export.plist"
+          /usr/libexec/PlistBuddy -c 'Add :signingStyle string manual' "$RUNNER_TEMP/export.plist"
+          /usr/libexec/PlistBuddy -c 'Add :provisioningProfiles dict' "$RUNNER_TEMP/export.plist"
+          /usr/libexec/PlistBuddy -c "Add :provisioningProfiles:$BUNDLE_ID string $UUID" "$RUNNER_TEMP/export.plist"
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/Legionis.xcarchive" -exportPath "$RUNNER_TEMP/export" -exportOptionsPlist "$RUNNER_TEMP/export.plist"
+      - name: Upload build for TestFlight
+        if: steps.keys.outputs.ready == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.appstoreconnect/private_keys"
+          printf '%s' "$ASC_KEY" > "$HOME/.appstoreconnect/private_keys/AuthKey_$ASC_KEY_ID.p8"
+          chmod 600 "$HOME/.appstoreconnect/private_keys/AuthKey_$ASC_KEY_ID.p8"
+          IPA="$(find "$RUNNER_TEMP/export" -name '*.ipa' -print -quit)"
+          test -n "$IPA"
+          xcrun altool --upload-app -f "$IPA" -t ios --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID"
+      - name: Remove signing material
+        if: always() && steps.keys.outputs.ready == 'true'
+        shell: bash
+        run: |
+          security delete-keychain "$RUNNER_TEMP/legionis.keychain-db" || true
+          rm -f "$RUNNER_TEMP/cert.p12" "$RUNNER_TEMP/profile.mobileprovision" "$RUNNER_TEMP/profile.plist" "$HOME/.appstoreconnect/private_keys/AuthKey_$ASC_KEY_ID.p8"

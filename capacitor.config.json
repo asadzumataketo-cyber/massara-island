@@ -1,0 +1,18 @@
+{
+  "appId": "com.example.insulalegionis",
+  "appName": "レギオニス・アイランド",
+  "webDir": "www",
+  "ios": {
+    "contentInset": "never",
+    "backgroundColor": "#14213d"
+  },
+  "plugins": {
+    "PushNotifications": {
+      "presentationOptions": [
+        "badge",
+        "sound",
+        "alert"
+      ]
+    }
+  }
+}
