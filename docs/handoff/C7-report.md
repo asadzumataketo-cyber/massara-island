@@ -41,3 +41,5 @@ https://developer.apple.com/help/app-store-connect/manage-builds/upload-builds/
 - .github/workflows/ios.ymlに正式に登録済み。実機・本番APNs・署名付きビルド・実DBは未検証。リリース時はC2/C8/C9/C10を別途取り込む。
 - 署名用のsecretsは必要な各stepだけに限定した。公開ブランチで秘密鍵をログ出力しない。ios-release環境の承認・ブランチ制限を運営者が設定すること。
 - 以前のCI未実施の記載はこの追記で更新する。
+
+- run 47484383328も全テスト・Simulatorビルド・成果物保存に成功。npm installから生成したpackage-lock.jsonを検査してリポジトリに格納した。以降はnpm ciを使用する。シミュレーター用App.appは同runのArtifacts「legionis-ios-simulator」に保存済み（実機用IPAではない）。
