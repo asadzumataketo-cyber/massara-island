@@ -17,3 +17,6 @@ manifest.webmanifest、sw.js、pwa-register.js、power.js、scripts/icons.mjs、
 - three.js/OrbitControlsとGoogle Fontsが現在CDN参照のため、完全オフラインでの起動は保証しない。C7のローカル同梱と合わせる。ゲームの状態・戦闘はオンライン必須。
 - 既存キャッシュを維持するため、静的ファイル変更時はバージョンを上げ、デプロイ順序を管理する。
 - tests/pwa.test.jsを3件追加。manifest値・許可リストの静的チェック済み。npm test全件、sharp、PWA実機、SWブラウザ動作は未実行。コードの本流と本番環境を変更していない。
+
+## CIによる追記
+GitHub Actions run 47484160002 成功。元のapp-icon.webpからPNG3点を生成・寸法検査し、assets/ui/へ格納した。npm test全件成功（# tests 149 / # pass 149 / # fail 0）。実機検証とindex/gameへの接続は未実施。以前のPNG未生成・npm test未実施の記述はこの追記で更新する。
