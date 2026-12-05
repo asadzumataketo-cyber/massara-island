@@ -12,7 +12,7 @@ export const cone = (r, h, c, x = 0, y = 0, z = 0, s = 6) => { const m = new T.M
 export const cyl = (r, h, c, x = 0, y = 0, z = 0, s = 8) => { const m = new T.Mesh(new T.CylinderGeometry(r, r, h, s), L(c)); m.position.set(x, y + h / 2, z); m.castShadow = true; return m; };
 
 
-/* ---------- 島の地形と建物（game.js から移した。戦闘画面でも同じ描き方を使う。見た目は変えない） ---------- */
+/* ---------- 島の地形と建物（ホームと戦闘画面で同じ描き方を使う） ---------- */
 const P = k => [k % N - C0, (k / N | 0) - C0];
 const hash = i => { const x = Math.sin(i * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
 const O = new T.Object3D(), col = new T.Color(), fogC = new T.Color(0x6c7f8c).convertSRGBToLinear();
@@ -22,9 +22,10 @@ export function paintTiles(mesh, TT, dim = () => false) {
     const [x, z] = P(k), ty = TT[k]; let h = .6, y = -.3, c;
     if (ty === 'sea') { h = .05; y = -.6; c = '#3d9cd0'; }
     else if (ty === 'water') { h = .2; y = -.45; c = '#4fb3df'; }
-    else { const shore = nb(k).some(j => TT[j] === 'sea'); c = shore ? '#ead9a3' : ((k % N + (k / N | 0)) % 2 ? '#93cd6c' : '#8ac663'); if (ty === 'rock' || ty === 'ore') c = '#a9b38f'; }
+    else { const shore = nb(k).some(j => TT[j] === 'sea'); c = shore ? '#efd9a0' : ((k % N + (k / N | 0)) % 2 ? '#74b84c' : '#70b349'); if (ty === 'rock' || ty === 'ore') c = '#a7ad86'; }
     O.position.set(x, y, z); O.scale.set(1, h, 1); O.updateMatrix(); mesh.setMatrixAt(k, O.matrix);
-    col.set(c).convertSRGBToLinear(); if (ty !== 'sea' && dim(k)) col.multiplyScalar(.5).lerp(fogC, .35); mesh.setColorAt(k, col);
+    col.set(c).convertSRGBToLinear(); if (ty !== 'sea' && ty !== 'water') col.multiplyScalar(.94 + hash(k * 7.3) * .1); // 草や砂の色を1マスずつ少し揺らす（方眼紙に見せない）
+    if (ty !== 'sea' && dim(k)) col.multiplyScalar(.5).lerp(fogC, .35); mesh.setColorAt(k, col);
   }
   mesh.instanceMatrix.needsUpdate = true; mesh.instanceColor.needsUpdate = true;
 }
@@ -32,6 +33,8 @@ export function paintTiles(mesh, TT, dim = () => false) {
 export function bldModel(b) {
   const g = new T.Group(), t = b.t;
   const roof = (r, h, c, y) => { const m = cone(r, h, c, 0, y, 0, 4); m.rotation.y = Math.PI / 4; return m; };
+  // 石の土台（建物を地面に据える。畑・石切り場・温泉・井戸は地面そのものなので付けない）
+  if (!['farm', 'quarry', 'onsen', 'well'].includes(t)) g.add(box(.86, .05, .76, '#cdbf9c'));
   if (t === 'hut') { g.add(box(.7, .42, .6, '#b07a4a')); g.add(roof(.62, .38, '#7a4a2a', .42)); g.add(cyl(.12, .06, '#ee7a2f', .45, 0, .35)); }
   if (t === 'house') { g.add(box(.72, .5, .62, '#f1e6cf')); g.add(roof(.62, .38, '#c8553a', .5)); g.add(box(.14, .24, .02, '#7a4b2a', 0, 0, .32)); }
   if (t === 'lumber') { g.add(box(.7, .38, .55, '#8a5a32')); g.add(box(.78, .06, .62, '#5d3a20', 0, .38)); [-.25, 0, .25].forEach(z => { const l = cyl(.07, .5, '#c08a55'); l.rotation.z = Math.PI / 2; l.position.set(.5, .08, z); g.add(l); }); }
@@ -48,18 +51,130 @@ export function bldModel(b) {
   const [x, z] = P(b.k); g.position.set(x, 0, z); g.rotation.y = (hash(b.k) * 4 | 0) * Math.PI / 2; g.userData.k = b.k; return g;
 }
 /* ---------- 光と影（game.js が島の描画器に使う） ---------- */
+// 昼下がりの地中海：暖かい太陽を少し低めから当てて影を長く、空の光は青く・地面の照り返しは草色にして、面の向きで明暗がつくように
+export const SKY = { top: '#2f6fc0', mid: '#7fb6e6', horizon: '#dcebf0', fog: '#c9e2ee' };
 export function setupLook(renderer, scene) {
   renderer.toneMapping = T.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 0.9;
+  renderer.toneMappingExposure = .98;
   renderer.outputEncoding = T.sRGBEncoding;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = T.PCFSoftShadowMap;
-  const hemi = new T.HemisphereLight(0xBFE3FF, 0x7A6A4A, 0.75);
-  const sun = new T.DirectionalLight(0xFFE8C8, 1.6);
-  sun.position.set(-6, 12, 8); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.02;
+  const hemi = new T.HemisphereLight(0xB9DBFF, 0x5E7A3A, 0.62);
+  const sun = new T.DirectionalLight(0xFFDDB0, 2.1);
+  sun.position.set(-6, 9, 8); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.02; sun.shadow.radius = 3;
   Object.assign(sun.shadow.camera, { left: -12, right: 12, top: 12, bottom: -12, near: 1, far: 40 });
   scene.add(hemi, sun);
   return { hemi, sun };
+}
+
+/* ---------- 空：上は濃い青、地平線は白っぽい靄（球の内側に色の段々を描くだけ。描画1回） ---------- */
+export function makeSky() {
+  const u = { top: { value: lin(SKY.top) }, mid: { value: lin(SKY.mid) }, hor: { value: lin(SKY.horizon) } };
+  const m = new T.ShaderMaterial({
+    uniforms: u, side: T.BackSide, depthWrite: false, fog: false, toneMapped: false,
+    vertexShader: 'varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: `uniform vec3 top, mid, hor; varying vec3 vP;
+      void main(){ float h = vP.y; vec3 c = h > .12 ? mix(mid, top, smoothstep(.12, .7, h)) : mix(hor, mid, smoothstep(-.02, .12, h));
+        gl_FragColor = linearToOutputTexel(vec4(c, 1.0)); }`
+  });
+  const s = new T.Mesh(new T.SphereGeometry(190, 24, 12), m); s.renderOrder = -10; s.frustumCulled = false;
+  return s;
+}
+
+/* ---------- 海：岸の近くは浅い青緑、沖は深い青。さざ波のきらめきと、岸に寄せる白波（描画1回） ---------- */
+// field：gfx.js の shoreField（N×N、陸までの近さ 0〜255）。update(秒) で波を進める
+export function makeSea(field) {
+  const tex = new T.DataTexture(field, N, N, T.LuminanceFormat, T.UnsignedByteType);
+  tex.magFilter = tex.minFilter = T.LinearFilter; tex.needsUpdate = true;
+  const u = T.UniformsUtils.merge([T.UniformsLib.fog, { t: { value: 0 }, deep: { value: lin('#1b5c9a') }, shal: { value: lin('#33b8cf') }, foam: { value: lin('#f4fbff') }, sunDir: { value: new T.Vector3(-6, 9, 8).normalize() } }]);
+  u.shore = { value: tex };
+  const m = new T.ShaderMaterial({
+    uniforms: u, fog: true,
+    vertexShader: `varying vec2 vW;
+      #include <fog_pars_vertex>
+      void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xz; vec4 mvPosition = viewMatrix * w; gl_Position = projectionMatrix * mvPosition;
+        #include <fog_vertex>
+      }`,
+    fragmentShader: `uniform float t; uniform vec3 deep, shal, foam, sunDir; uniform sampler2D shore; varying vec2 vW;
+      #include <fog_pars_fragment>
+      void main(){
+        vec2 uv = (vW + vec2(${(C0 + .5).toFixed(2)})) / ${N.toFixed(1)};
+        float s = (uv.x < 0. || uv.y < 0. || uv.x > 1. || uv.y > 1.) ? 0. : texture2D(shore, uv).r;
+        // さざ波：向きの違う波を重ね、その傾きで光る所を作る
+        float a = sin(vW.x * 1.7 + t * 1.3) + sin(vW.y * 2.1 - t * 1.1) + .6 * sin((vW.x + vW.y) * 3.3 + t * 2.0);
+        float gx = 1.7 * cos(vW.x * 1.7 + t * 1.3) + 2. * cos((vW.x + vW.y) * 3.3 + t * 2.0);
+        float gz = 2.1 * cos(vW.y * 2.1 - t * 1.1) + 2. * cos((vW.x + vW.y) * 3.3 + t * 2.0);
+        vec3 n = normalize(vec3(-gx * .06, 1., -gz * .06));
+        vec3 c = mix(deep, shal, smoothstep(.0, .75, s));
+        c *= .93 + .07 * a / 2.6;
+        float glint = pow(max(dot(reflect(-sunDir, n), normalize(vec3(.4, .8, .45))), 0.), 40.);
+        c += vec3(1., .95, .85) * glint * .55;
+        // 白波：岸に向かって寄せる帯
+        float band = sin(s * 22. - t * 2.2 + a * .6);
+        float f = smoothstep(.55, .86, s) * smoothstep(.55, 1., band);
+        c = mix(c, foam, f * .7 + smoothstep(.8, .86, s) * .5);
+        gl_FragColor = linearToOutputTexel(vec4(c, 1.0));
+        #include <fog_fragment>
+      }`
+  });
+  const sea = new T.Mesh(new T.PlaneGeometry(400, 400), m); sea.rotation.x = -Math.PI / 2; sea.position.y = -.42;
+  sea.userData.update = sec => { u.t.value = sec; };
+  sea.userData.drop = () => { tex.dispose(); m.dispose(); sea.geometry.dispose(); };
+  return sea;
+}
+
+/* ---------- 雲：白い玉を寄せた低い雲を、島のまわりにゆっくり流す（影は落とさない） ---------- */
+let CLOUD = null;
+export function makeClouds(n = 4) {
+  if (!CLOUD) CLOUD = new T.MeshLambertMaterial({ color: lin('#ffffff'), emissive: lin('#8fa6bf') });
+  const g = new T.Group(), list = [];
+  for (let i = 0; i < n; i++) {
+    const parts = [];
+    for (let j = 0; j < 5; j++) { const q = new T.IcosahedronGeometry(1, 1); const r = .7 + hash(i * 9 + j) * .7; q.scale(r * 1.4, r * .8, r); q.translate((j - 2) * 1.1, hash(i + j * 3) * .4, (hash(i * 5 + j) - .5) * 1.2); parts.push(q); }
+    const geo = joinGeos(parts); parts.forEach(q => q.dispose());
+    const m = new T.Mesh(geo, CLOUD); const a = i / n * Math.PI * 2 + hash(i) * .8, d = 34 + hash(i + 7) * 14;
+    m.position.set(Math.cos(a) * d, 3 + hash(i + 3) * 3, Math.sin(a) * d); m.scale.setScalar(1.4 + hash(i + 11));
+    g.add(m); list.push({ m, a, d, sp: .006 + hash(i + 13) * .006 });
+  }
+  g.userData.update = dt => list.forEach(c => { c.a += c.sp * dt; c.m.position.x = Math.cos(c.a) * c.d; c.m.position.z = Math.sin(c.a) * c.d; });
+  return g;
+}
+// 位置と法線だけの形をつなげる
+function joinGeos(list) {
+  const pos = [], nor = [];
+  for (const q0 of list) { const q = q0.index ? q0.toNonIndexed() : q0; pos.push(...q.attributes.position.array); nor.push(...q.attributes.normal.array); if (q !== q0) q.dispose(); }
+  const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new T.Float32BufferAttribute(nor, 3));
+  return g;
+}
+
+/* ---------- まとめ描き：島の描き方（色ごとの小さな Mesh の集まり）を1つの Mesh に焼き込む ---------- */
+// 面ごとの法線にして角を立て（ローポリの立体感）、地面に近いほど少し暗くする（接地の陰り）。
+// 材質は全部で1つを共有（userData.keep：捨てない）。元の部品の形と材質はここで捨てる（bldModel などが毎回新しく作る物だけを渡すこと）
+export const BAKED = new T.MeshLambertMaterial({ vertexColors: true }); BAKED.userData.keep = 1;
+export function bake(g) {
+  g.updateMatrixWorld(true);
+  const inv = new T.Matrix4().copy(g.matrixWorld).invert(), m4 = new T.Matrix4(), pos = [], cs = [];
+  g.traverse(m => {
+    if (!m.isMesh) return;
+    const geo = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
+    geo.applyMatrix4(m4.multiplyMatrices(inv, m.matrixWorld));
+    const c = m.material.color, e = m.material.emissive, p = geo.attributes.position.array;
+    for (let i = 0; i < p.length; i += 3) {
+      pos.push(p[i], p[i + 1], p[i + 2]);
+      const f = .72 + .28 * Math.min(1, Math.max(0, p[i + 1]) / .3);
+      cs.push(Math.min(1, c.r * f + (e ? e.r : 0)), Math.min(1, c.g * f + (e ? e.g : 0)), Math.min(1, c.b * f + (e ? e.b : 0)));
+    }
+    geo.dispose();
+  });
+  g.traverse(m => { if (m.isMesh) { if (!m.geometry.userData.keep) m.geometry.dispose(); if (!m.material.userData.keep) m.material.dispose(); } });
+  const geo = new T.BufferGeometry();
+  geo.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('color', new T.Float32BufferAttribute(cs, 3));
+  geo.computeVertexNormals(); // つないでいない三角形なので、面ごとの法線になる
+  const out = new T.Mesh(geo, BAKED);
+  out.castShadow = out.receiveShadow = true;
+  out.position.copy(g.position); out.rotation.copy(g.rotation); out.scale.copy(g.scale); out.userData = { ...g.userData };
+  return out;
 }
 
 /* ---------- 材質：全部品を1つの Mesh にまとめ、真鍮などの金属だけ頂点ごとに光らせる ---------- */

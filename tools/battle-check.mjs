@@ -116,6 +116,10 @@ ok((await flow()).cmds === 0, 'ドラッグでは兵を置かない');
   await page.evaluate(() => { document.getElementById('toast').textContent = ''; });
   await page.touchscreen.tap(hp.x, hp.y); await page.waitForTimeout(300);
   ok((await page.textContent('#toast')) === 'ここには置けません', '画面の外で指を離した後もタップが効く'); }
+// 上の2つのドラッグでカメラが回る（下へのドラッグで真上近くまで回り、島の形によっては置ける岸が画面の真ん中から外れる）。
+// ここからは兵を置くタップの確認なので、戦闘の最初のカメラに戻す（battle-view.js の run と同じ位置）
+await page.evaluate(async () => { const g = await import('/game.js'); g.ctr.enableDamping = false; g.ctr.update(); g.cam.position.set(0, 19, 16.5); g.ctr.target.set(0, 0, 1.5); g.ctr.update(); g.ctr.enableDamping = true; }); // 減衰を一度切って、回転の残りを捨てる
+await page.waitForTimeout(200);
 
 if (mode === 'layout') {
   await page.evaluate(() => document.querySelector('#btQuit').click());
@@ -164,7 +168,8 @@ if (mode === 'layout') {
     await page.waitForFunction(() => !document.getElementById('btExt').hidden || window.__bv.openBattle.last.flow.phase === 'over', null, { timeout: 120000 });
     ok(!(await page.evaluate(() => document.getElementById('btExt').hidden)), '時計0で増援のボタンが出る');
     await shot('task-7-ext.png');
-    await page.click('#btExtGo');
+    // page.click はボタンが止まるのを数フレーム待つ。描画の遅い環境ではその間に時計が1秒進むので、その場で押す
+    await page.evaluate(() => document.getElementById('btExtGo').click());
     await page.waitForTimeout(300);
     fl = await flow();
     ok(fl.phase === 'run' && /^残り3\d秒$|^残り30秒$/.test(await page.textContent('#btTime')), '増援で30秒延長：' + await page.textContent('#btTime'));

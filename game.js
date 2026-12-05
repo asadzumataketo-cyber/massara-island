@@ -2,7 +2,8 @@
 // 島の3D・タップ・建物の配置・起動の流れはここ。画面の板（Board 01〜10）は ui.js、決まりごとは screens.js。
 import * as G from './rules.js';
 import * as S from './screens.js';
-import { L, cone, cyl, paintTiles as paintTerrain, bldModel, wallModel, setupLook } from './models.js';
+import { L, cone, cyl, paintTiles as paintTerrain, bldModel, wallModel, setupLook, makeSky, makeSea, makeClouds, bake, SKY } from './models.js';
+import { shoreField, homeCam, sway } from './gfx.js';
 import { openBattle } from './battle-view.js';
 import { initUI } from './ui.js';
 const API = 'https://ybotqkapbsfkkrlibkyh.supabase.co/functions/v1/island';
@@ -34,25 +35,29 @@ async function call(act, body = {}, quiet) {
 const cv = $('c');
 const R3 = new THREE.WebGLRenderer({ canvas: cv, antialias: true });
 R3.setPixelRatio(Math.min(devicePixelRatio, 2));
-const scene = new THREE.Scene(); scene.background = new THREE.Color(0x9fd3ea);
-// 色は sRGB で出す（setupLook）。霧の色は描画の途中で変換されるので、空と同じに見えるよう線形に直して渡す
-scene.fog = new THREE.Fog(new THREE.Color(0x9fd3ea).convertSRGBToLinear(), 40, 90);
+const scene = new THREE.Scene(); scene.background = new THREE.Color(SKY.horizon);
+// 色は sRGB で出す（setupLook）。霧の色は描画の途中で変換されるので、空の地平線と同じに見えるよう線形に直して渡す
+scene.fog = new THREE.Fog(new THREE.Color(SKY.fog).convertSRGBToLinear(), 46, 120);
+const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+// 空と雲は戦闘の層（1）からも見える（戦闘画面の島の上にも同じ空）
+const sky = makeSky(); sky.layers.enable(1); scene.add(sky);
+const clouds = makeClouds(); clouds.children.forEach(c => c.layers.enable(1)); scene.add(clouds);
 const cam = new THREE.PerspectiveCamera(42, 1, .1, 300); cam.position.set(10, 13.5, 11.5);
 const ctr = new THREE.OrbitControls(cam, cv); ctr.enableDamping = true; ctr.maxPolarAngle = 1.3; ctr.minDistance = 8; ctr.maxDistance = 48;
 const { sun } = setupLook(R3, scene);
-Object.assign(sun.shadow.camera, { left: -16, right: 16, top: 16, bottom: -16, near: 1, far: 70 }); sun.position.set(-12, 24, 14); sun.shadow.camera.updateProjectionMatrix();
+Object.assign(sun.shadow.camera, { left: -16, right: 16, top: 16, bottom: -16, near: 1, far: 70 }); sun.position.set(-14, 20, 15); sun.shadow.camera.updateProjectionMatrix();
 const P = k => [k % N - C0, (k / N | 0) - C0];
-const sea = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), L(0x3d9cd0)); sea.rotation.x = -Math.PI / 2; sea.position.y = -.42; scene.add(sea);
+let sea = null; // 海は島の形（岸）に合わせて作る（apply）
 const tileM = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial({ color: 0xffffff }), N * N); tileM.receiveShadow = true; scene.add(tileM);
 const st = () => V0.st;
 const open = k => G.isOpen(st(), k);
 const paintTiles = () => paintTerrain(tileM, T, k => !open(k)); // 霧の外は暗く
 const hash = i => { const x = Math.sin(i * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
-const rockG = new THREE.DodecahedronGeometry(.32, 0);
+const rockG = new THREE.DodecahedronGeometry(.32, 0); rockG.userData.keep = 1;
 const nodeO = new Array(N * N).fill(null), nodeKey = new Array(N * N).fill('');
 const amtNow = k => G.amt(st(), T, k, Date.now());
 const occupied = k => st().blds.some(b => b.k === k);
-const oreM = new THREE.MeshLambertMaterial({ color: new THREE.Color(0xe88a3a).convertSRGBToLinear(), emissive: new THREE.Color(0x552200).convertSRGBToLinear() });
+const oreM = new THREE.MeshLambertMaterial({ color: new THREE.Color(0xe88a3a).convertSRGBToLinear(), emissive: new THREE.Color(0x552200).convertSRGBToLinear() }); oreM.userData.keep = 1;
 function nodeModel(k, a) {
   const ty = T[k], g = new THREE.Group(), f = hash(k);
   if (ty === 'forest') {
@@ -66,13 +71,13 @@ function nodeModel(k, a) {
       if (ty === 'ore' && a > 0) { const o = new THREE.Mesh(new THREE.OctahedronGeometry(.09), oreM); o.position.set(m.position.x, .3 * s, m.position.z); g.add(o); }
     }
   }
-  const [x, z] = P(k); g.position.set(x, 0, z); g.userData.k = k; return g;
+  const [x, z] = P(k); g.position.set(x, 0, z); g.userData.k = k; return bake(g); // 1つの Mesh にまとめて描画回数を減らす
 }
 function refreshNode(k, force) {
   const ty = T[k]; if (ty !== 'forest' && ty !== 'rock' && ty !== 'ore') return;
   const a = occupied(k) ? -1 : amtNow(k), key = a + ':' + JSON.stringify(st().t[k] || '');
   if (!force && key === nodeKey[k]) return; nodeKey[k] = key;
-  if (nodeO[k]) { scene.remove(nodeO[k]); nodeO[k] = null; }
+  if (nodeO[k]) { scene.remove(nodeO[k]); nodeO[k].geometry.dispose(); nodeO[k] = null; }
   if (a >= 0) { nodeO[k] = nodeModel(k, a); scene.add(nodeO[k]); }
 }
 // 建物の模型。ムールスは wallModel（形と材質を共有する複製なので捨てない）、島の描き方に無い物（フルメン）は真鍮の帽子の石の台
@@ -84,10 +89,10 @@ function bModel(b, blds = []) {
     return m;
   }
   const g = bldModel(b);
-  if (!g.children.length) { const BX = (w, h, d, c, y) => { const x = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), L(c)); x.position.y = y + h / 2; x.castShadow = x.receiveShadow = true; g.add(x); }; BX(.6, .4, .6, '#a9a398', 0); BX(.42, .25, .42, '#c9a75c', .4); BX(.12, .3, .12, '#f0d98c', .65); }
-  return g;
+  if (g.children.length <= 1) { const BX = (w, h, d, c, y) => { const x = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), L(c)); x.position.y = y + h / 2; x.castShadow = x.receiveShadow = true; g.add(x); }; BX(.6, .4, .6, '#a9a398', 0); BX(.42, .25, .42, '#c9a75c', .4); BX(.12, .3, .12, '#f0d98c', .65); }
+  return bake(g); // 部品を1つの Mesh に（角の立った面と接地の陰り）
 }
-const drop = o => { if (o.userData.shared) return; o.traverse(m => { if (m.isMesh) { m.geometry.dispose(); m.material.dispose(); } }); };
+const drop = o => { if (o.userData.shared) return; o.traverse(m => { if (m.isMesh) { m.geometry.dispose(); if (!m.material.userData.keep) m.material.dispose(); } }); };
 const bO = []; let bKey = '';
 function refreshB() { const key = JSON.stringify(st().blds); if (key === bKey) return; bKey = key; bO.forEach(o => { scene.remove(o); drop(o); }); bO.length = 0; st().blds.forEach(b => { const o = bModel(b, st().blds); bO.push(o); scene.add(o); }); }
 const fogRing = new THREE.Mesh(new THREE.RingGeometry(1, 1.06, 64), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: .55 })); fogRing.rotation.x = -Math.PI / 2; fogRing.position.y = .04; scene.add(fogRing);
@@ -149,10 +154,11 @@ function apply(j) {
   const prevLv = V0 ? V0.st.lv : -1;
   if (S.islandSwitched(V0, j)) { // データ連携で別の島になった：地形と資源の模型を作り直す
     T = null; first = true;
-    for (let k = 0; k < N * N; k++) { if (nodeO[k]) { scene.remove(nodeO[k]); nodeO[k] = null; } nodeKey[k] = ''; }
+    for (let k = 0; k < N * N; k++) { if (nodeO[k]) { scene.remove(nodeO[k]); nodeO[k].geometry.dispose(); nodeO[k] = null; } nodeKey[k] = ''; }
   }
   V0 = j; recvAt = Date.now();
-  if (!T) T = G.genIsland(j.st.seed);
+  if (!T) { T = G.genIsland(j.st.seed); if (sea) { scene.remove(sea); sea.userData.drop(); } sea = makeSea(shoreField(T, N)); scene.add(sea); }
+  if (first) frameIsland(j.st.lv);
   if (first || prevLv !== j.st.lv) { paintTiles(); fogRing.scale.setScalar(G.LV[j.st.lv].r); fogRing.visible = j.st.lv < G.LV.length - 1; }
   refreshB();
   for (let k = 0; k < N * N; k++) refreshNode(k, first);
@@ -350,15 +356,34 @@ ui = initUI({
 /* ---------- ループ ---------- */
 function size() { R3.setSize(innerWidth, innerHeight, false); cam.aspect = innerWidth / innerHeight; cam.fov = innerWidth < 600 ? 55 : 42; cam.updateProjectionMatrix(); }
 addEventListener('resize', size); size();
+// 最初のカメラ：開拓した範囲（半径）が画面の横幅に収まる距離。向きは今までと同じ斜め上から
+const camDir = new THREE.Vector3(10, 13.5, 11.5).normalize();
+function frameIsland(lv) {
+  const a = innerWidth / innerHeight, { dist } = homeCam(a, G.LV[lv].r + .5, cam.fov), off = dist * (a > 1 ? .13 : .05); // 上の表示に隠れない分だけ、見る点を奥へずらす
+  ctr.target.set(-camDir.x, 0, -camDir.z).normalize().multiplyScalar(off); cam.position.copy(camDir).multiplyScalar(dist).add(ctr.target); ctr.update();
+}
+// 放っておくと、カメラが島のまわりをごくゆっくり行き来する（触ったら止まる。動きを減らす設定では動かさない）
+let idle = 0, swayed = 0;
+const still = () => { idle = 0; swayed = 0; };
+['pointerdown', 'wheel'].forEach(t => cv.addEventListener(t, still, { passive: true }));
+const yAxis = new THREE.Vector3(0, 1, 0);
+function drift(dt) {
+  if (reduced.matches || place) { still(); return; }
+  idle += dt; if (idle < 6) return;
+  const s = sway(idle - 6), d = s - swayed; swayed = s;
+  cam.position.sub(ctr.target).applyAxisAngle(yAxis, d).add(ctr.target);
+}
 let last = performance.now(), acc = 0;
 function loop(now) {
   requestAnimationFrame(loop);
   const dt = Math.min(.1, (now - last) / 1000); last = now;
   const war = document.body.classList.contains('battle');   // 戦闘中は戦闘の物（層1）だけをカメラが見る
   if (!war && (screenOn || !V0)) return;                    // 全画面の板が出ている間は描かない（電池の節約）
+  const sec = now / 1000; if (!reduced.matches) clouds.userData.update(dt); // 動きを減らす設定では雲も止める
   if (war) { ctr.update(); R3.render(scene, cam); return; }
+  if (sea) sea.userData.update(reduced.matches ? 0 : sec);
   acc += dt; if (acc > 1) { acc = 0; ui.hud(); for (let k = 0; k < N * N; k++) refreshNode(k); }
-  peopleUpdate(dt);
+  peopleUpdate(dt); drift(dt);
   if (place && place.ghost) place.ghost.position.y = .05 + Math.sin(now / 200) * .04;
   ctr.update(); R3.render(scene, cam);
 }

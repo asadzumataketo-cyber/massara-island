@@ -3,7 +3,8 @@
 // three は index.html が CDN の通常スクリプトで読む（グローバルの THREE）。Node のテストからは読み込まない。
 import { UNIT, summary } from './battle.js';
 import { N, C0, isLand, TROOPS, CAPTAINS, RES, ENERGY } from './rules.js';
-import { unitModel, wallModel, extraModel, bldModel, paintTiles } from './models.js';
+import { unitModel, wallModel, extraModel, bldModel, paintTiles, makeSea, bake } from './models.js';
+import { shoreField, burn, fxBudget, countUp } from './gfx.js';
 import { createFlow, put, go, quit, advance, ext, decline, clockLabel, deployTiles, QUIPS, energyAt, resultKind } from './battle-flow.js';
 
 const T3 = globalThis.THREE;
@@ -84,8 +85,8 @@ function run({ f, st, call, scene, cam, ctr, name, toast, unhook, done }) {
   scene.add(world);
 
   /* ---------- 地形・海・木と岩 ---------- */
-  const sea = add(new T3.Mesh(mine(new T3.PlaneGeometry(400, 400)), mine(new T3.MeshLambertMaterial({ color: lin(0x3d9cd0) }))));
-  sea.rotation.x = -Math.PI / 2; sea.position.y = -.42;
+  const budget = fxBudget(matchMedia('(prefers-reduced-motion: reduce)').matches);
+  const sea = add(makeSea(shoreField(T, N))); own.push({ dispose: sea.userData.drop });
   const tiles = add(new T3.InstancedMesh(mine(new T3.BoxGeometry(1, 1, 1)), mine(new T3.MeshLambertMaterial({ color: lin(0xffffff) })), N * N));
   tiles.receiveShadow = true; paintTiles(tiles, T);
   const hasB = new Set(b.blds.map(o => o.k));
@@ -106,30 +107,7 @@ function run({ f, st, call, scene, cam, ctr, name, toast, unhook, done }) {
   rocks.forEach((k, i) => rockM.setColorAt(i, col.set(T[k] === 'ore' ? '#6d6460' : '#9a9e9f').convertSRGBToLinear()));
   if (rocks.length) rockM.instanceColor.needsUpdate = true;
 
-  /* ---------- 建物：島の描き方をそのまま使い、部品を1つにまとめて描画回数を減らす ---------- */
-  const BMAT = mine(new T3.MeshLambertMaterial({ vertexColors: true }));
-  function merged(g) {
-    g.updateMatrixWorld(true);
-    const inv = new T3.Matrix4().copy(g.matrixWorld).invert(), m4 = new T3.Matrix4(), pos = [], nor = [], cs = [];
-    g.traverse(m => {
-      if (!m.isMesh) return;
-      const geo = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
-      geo.applyMatrix4(m4.multiplyMatrices(inv, m.matrixWorld));
-      const c = m.material.color, p = geo.attributes.position.array, n = geo.attributes.normal.array;
-      for (let i = 0; i < p.length; i++) { pos.push(p[i]); nor.push(n[i]); }
-      for (let i = 0; i < p.length / 3; i++) cs.push(c.r, c.g, c.b);
-      geo.dispose();
-    });
-    g.traverse(m => { if (m.isMesh) { m.geometry.dispose(); m.material.dispose(); } }); // bldModel が毎回新しく作る物なので捨ててよい
-    const geo = mine(new T3.BufferGeometry());
-    geo.setAttribute('position', new T3.Float32BufferAttribute(pos, 3));
-    geo.setAttribute('normal', new T3.Float32BufferAttribute(nor, 3));
-    geo.setAttribute('color', new T3.Float32BufferAttribute(cs, 3));
-    const out = new T3.Mesh(geo, BMAT);
-    out.castShadow = out.receiveShadow = true;
-    out.position.copy(g.position); out.rotation.copy(g.rotation);
-    return out;
-  }
+  /* ---------- 建物：島の描き方をそのまま使い、部品を1つにまとめて描画回数を減らす（bake。材質は共有、形はここで捨てる） ---------- */
   const isWall = k => b.blds.some(o => o.t === 'wall' && o.k === k);
   const BV = b.blds.map(o => {
     let m;
@@ -137,16 +115,17 @@ function run({ f, st, call, scene, cam, ctr, name, toast, unhook, done }) {
     else if (o.t === 'tower') { m = extraModel('tower'); m.scale.setScalar(1.05); }
     else {
       const g = bldModel({ t: o.t, k: o.k });
-      if (!g.children.length) { // 島の描き方に無い建物（フルメンなど）：真鍮の帽子をかぶった石の台
+      if (g.children.length <= 1) { // 島の描き方に無い建物（石の土台だけ）（フルメンなど）：真鍮の帽子をかぶった石の台
         const BX = (w, h, d, c, y) => { const x = new T3.Mesh(new T3.BoxGeometry(w, h, d), new T3.MeshLambertMaterial({ color: lin(c) })); x.position.y = y + h / 2; g.add(x); };
         BX(.6, .4, .6, '#a9a398', 0); BX(.42, .25, .42, '#c9a75c', .4); BX(.12, .3, .12, '#f0d98c', .65);
       }
-      m = merged(g);
+      m = bake(g); own.push(m.geometry);
     }
     if (o.t === 'wall' || o.t === 'tower') { const [x, z] = P(o.k); m.position.set(x, 0, z); }
     m.userData.k = o.k;
     add(m);
-    return { m, y: m.scale.y, shake: 0, dead: false };
+    const bb = new T3.Box3().setFromObject(m);
+    return { m, y: m.scale.y, shake: 0, dead: false, fall: 0, h: Math.max(.3, bb.max.y), x0: m.position.x, z0: m.position.z, rx: m.rotation.x, rz: m.rotation.z, fire: 0, ember: 0, tilt: Math.random() * 6 };
   });
   const rubble = add(new T3.InstancedMesh(mine(new T3.DodecahedronGeometry(.16, 0)), mine(new T3.MeshLambertMaterial({ color: lin(0x6f675e) })), Math.max(1, b.blds.length * 3)));
   rubble.count = 0; rubble.castShadow = true;
@@ -174,17 +153,30 @@ function run({ f, st, call, scene, cam, ctr, name, toast, unhook, done }) {
     v.hit = .14;
   }
 
-  /* ---------- 見せ場：火花・爆発・煙・雷・鳥（それぞれ1回の描画にまとめる） ---------- */
-  const pool = (geo, mat, n) => { const m = add(new T3.InstancedMesh(mine(geo), mine(mat), n)); m.frustumCulled = false; m.castShadow = false; const it = []; for (let i = 0; i < n; i++) { it.push({ life: 0 }); O.position.set(0, -50, 0); O.scale.setScalar(0); O.updateMatrix(); m.setMatrixAt(i, O.matrix); } return { m, it, i: 0 }; };
-  const spawn = (p, o) => { const s = p.it[p.i]; p.i = (p.i + 1) % p.it.length; Object.assign(s, o, { age: 0 }); };
+  /* ---------- 見せ場：火花・爆発・炎・煙・土ぼこり・破片・雷・鳥（種類ごとに1回の描画にまとめる） ---------- */
+  // 粒子は決まった数の器を使い回す（増やさない）。動きを減らす設定では出す数を減らし、画面を揺らさない
+  const pool = (geo, mat, n) => { const m = add(new T3.InstancedMesh(mine(geo), mine(mat), n)); m.frustumCulled = false; m.castShadow = false; const it = []; for (let i = 0; i < n; i++) { it.push({ life: 0 }); O.position.set(0, -50, 0); O.scale.setScalar(0); O.updateMatrix(); m.setMatrixAt(i, O.matrix); m.setColorAt(i, col.setRGB(1, 1, 1)); } return { m, it, i: 0 }; };
+  const spawn = (p, o, c) => { const k = p.i, s = p.it[k]; p.i = (p.i + 1) % p.it.length; for (const q in s) delete s[q]; Object.assign(s, { vx: 0, vy: 0, vz: 0, s: 1 }, o, { age: 0 }); if (c) { p.m.setColorAt(k, col.set(c).convertSRGBToLinear()); p.m.instanceColor.needsUpdate = true; } };
+  const many = (n, f) => { const m = Math.max(n ? 1 : 0, Math.round(n * budget.mul)); for (let i = 0; i < m; i++) f(i, m); };
+  const R = (a = 1) => (Math.random() - .5) * 2 * a;
+  const glowMat = c => new T3.MeshBasicMaterial({ color: lin(c), toneMapped: false }); // 昼の明るい島の上でも見えるよう、足し算で光らせずにそのままの色で塗る
   const boltGeo = (() => { const g = new T3.Group(); let x = 0; for (let i = 0; i < 5; i++) { const nx = (Math.random() - .5) * .5, s = new T3.Mesh(new T3.BoxGeometry(.07, .9, .07)); s.position.set((x + nx) / 2, 4 - i * .8 - .4, 0); s.rotation.z = Math.atan2(nx - x, .8) * -1; g.add(s); x = nx; } g.updateMatrixWorld(true); const pos = []; g.traverse(m => { if (m.isMesh) { const q = m.geometry.toNonIndexed(); q.applyMatrix4(m.matrixWorld); pos.push(...q.attributes.position.array); q.dispose(); m.geometry.dispose(); } }); const out = new T3.BufferGeometry(); out.setAttribute('position', new T3.Float32BufferAttribute(pos, 3)); return out; })();
   const FX = {
-    spark: pool(new T3.OctahedronGeometry(.07), new T3.MeshBasicMaterial({ color: lin(0xfff3b0) }), 64),
-    boom: pool(new T3.IcosahedronGeometry(.3, 1), new T3.MeshBasicMaterial({ color: lin(0xffa040) }), 16),
-    smoke: pool(new T3.IcosahedronGeometry(.25, 1), new T3.MeshLambertMaterial({ color: lin(0x8a8580) }), 32),
+    spark: pool(new T3.OctahedronGeometry(.05), glowMat(0xffffff), 72),
+    boom: pool(new T3.IcosahedronGeometry(.3, 1), glowMat(0xffffff), 16),
+    fire: pool(new T3.OctahedronGeometry(.16), glowMat(0xffffff), 56),
+    smoke: pool(new T3.IcosahedronGeometry(.25, 1), new T3.MeshLambertMaterial({ color: lin(0xffffff), transparent: true, opacity: .82, depthWrite: false }), 48),
+    dust: pool(new T3.IcosahedronGeometry(.2, 0), new T3.MeshLambertMaterial({ color: lin(0xffffff) }), 40),
+    debris: pool(new T3.DodecahedronGeometry(.07, 0), new T3.MeshLambertMaterial({ color: lin(0xffffff) }), 32),
     bolt: pool(boltGeo, new T3.MeshBasicMaterial({ color: lin(0xfff8c8) }), 8),
     bird: pool(new T3.SphereGeometry(.07, 8, 6), new T3.MeshLambertMaterial({ color: lin(0x4f8fe0) }), 8)
   };
+  // よく使う組み合わせ
+  const sparks = (x, y, z, n, c = '#ffd77a', sp = 2.2) => many(n, () => spawn(FX.spark, { x, y, z, vx: R(sp), vy: 1 + Math.random() * sp, vz: R(sp), life: .3 + Math.random() * .25, s: .8 + Math.random() * .6 }, c));
+  const dust = (x, z, n, r = .35) => many(n, (i, m) => { const a = i / m * 6.28 + Math.random(); spawn(FX.dust, { x: x + Math.cos(a) * r * .4, y: .05, z: z + Math.sin(a) * r * .4, vx: Math.cos(a) * r * 2, vy: .25, vz: Math.sin(a) * r * 2, life: .6 + Math.random() * .4, s: .7 + Math.random() * .6 }, Math.random() < .5 ? '#d9c39a' : '#c4ab80'); });
+  const smoke = (x, y, z, n, dark, life = 1.6) => many(n, () => spawn(FX.smoke, { x: x + R(.15), y, z: z + R(.15), vx: .15 + R(.08), vy: .7 + Math.random() * .4, vz: R(.08), life: life + Math.random() * .6, s: .6 + Math.random() * .5 }, dark ? (Math.random() < .5 ? '#4d4741' : '#6a625a') : (Math.random() < .5 ? '#a39d95' : '#bdb7ae')));
+  let shakeT = 0, shakeA = 0;
+  const shake = (a, t = .3) => { if (!budget.shake) return; shakeA = Math.max(shakeA * (shakeT > 0 ? 1 : 0), a * budget.shake / .12); shakeT = Math.max(shakeT, t); };
   const marker = add(new T3.Mesh(mine(new T3.RingGeometry(.3, .4, 28).rotateX(-Math.PI / 2)), mine(new T3.MeshBasicMaterial({ color: lin(0xf0d98c), transparent: true, depthWrite: false }))));
   marker.visible = false; let markT = 0;
   const glow = add(new T3.InstancedMesh(mine(new T3.PlaneGeometry(.92, .92).rotateX(-Math.PI / 2)), mine(new T3.MeshBasicMaterial({ color: lin(0xffffff), transparent: true, opacity: .5, depthWrite: false })), N * N));
@@ -277,7 +269,7 @@ function run({ f, st, call, scene, cam, ctr, name, toast, unhook, done }) {
       const r = put(f, sel, k);
       if (r === 'bad') toast('ここには置けません');
       else if (r === 'full') toast('戦場がいっぱいです');
-      else if (r === 'ok') { const [x, z] = P(k); spawn(FX.spark, { x, y: .2, z, life: .3, n: 4 }); pickNext(); if (!TROOP.includes(sel || '') && sel === capKey && capOn()) toast(capName(capKey) + 'が上陸した。建物をタップして指示しよう'); }
+      else if (r === 'ok') { const [x, z] = P(k); dust(x, z, 6, .4); sparks(x, .15, z, 3, '#fff0c0', 1.2); pickNext(); if (!TROOP.includes(sel || '') && sel === capKey && capOn()) toast(capName(capKey) + 'が上陸した。建物をタップして指示しよう'); }
     } else if (sel === capKey && capOn()) {
       if (go(f, k) === 'ok') { const [x, z] = P(k); marker.position.set(x, isLand(T[k]) ? .03 : -.36, z); marker.visible = true; markT = 1.2; }
     }
@@ -303,9 +295,14 @@ function run({ f, st, call, scene, cam, ctr, name, toast, unhook, done }) {
   function readFx() {
     for (const x of b.fx) {
       const wx = W(x.x), wz = W(x.z);
-      if (x.t === 'hit') { spawn(FX.spark, { x: wx, y: .35, z: wz, life: .25 }); for (const u of b.units) if (u.x === x.x && u.z === x.z) { const v = UV.get(u.id); if (v) flash(v); } }
-      else if (x.t === 'bolt') { spawn(FX.bolt, { x: wx, y: 0, z: wz, life: .18, r: Math.random() * 6 }); spawn(FX.spark, { x: wx, y: .4, z: wz, life: .3 }); }
-      else if (x.t === 'boom') { spawn(FX.boom, { x: wx, y: .3, z: wz, life: .55 }); for (let i = 0; i < 4; i++) spawn(FX.smoke, { x: wx + (Math.random() - .5) * .5, y: .3, z: wz + (Math.random() - .5) * .5, life: 1.4 + Math.random() * .6 }); }
+      if (x.t === 'hit') {
+        sparks(wx, .35, wz, 3);
+        const k = Math.min(N - 1, Math.max(0, x.z / 100 | 0)) * N + Math.min(N - 1, Math.max(0, x.x / 100 | 0));
+        if (hasB.has(k)) dust(wx, wz, 1, .25); // 建物に当たった：壁の土ぼこり
+        for (const u of b.units) if (u.x === x.x && u.z === x.z) { const v = UV.get(u.id); if (v) flash(v); }
+      }
+      else if (x.t === 'bolt') { spawn(FX.bolt, { x: wx, y: 0, z: wz, life: .18, r: Math.random() * 6 }); sparks(wx, .3, wz, 7, '#fff6c8', 3); spawn(FX.boom, { x: wx, y: .15, z: wz, life: .25, s: .6 }, '#bfe4ff'); shake(.06, .15); }
+      else if (x.t === 'boom') { spawn(FX.boom, { x: wx, y: .3, z: wz, life: .55 }, '#ffb04a'); spawn(FX.boom, { x: wx, y: .35, z: wz, life: .3, s: .6 }, '#fff2b0'); sparks(wx, .4, wz, 6, '#ffc24a', 3); smoke(wx, .3, wz, 4, true); dust(wx, wz, 4, .5); shake(.1, .3); }
       else if (x.t === 'bird') {
         spawn(FX.bird, { x: wx, y: .9, z: wz, life: .9, r: Math.random() * 6 });
         let best = null, bd = 1e12; // 鳥を見た弓兵（このコマに撃った弓兵のうち、いちばん近い者）
@@ -313,7 +310,7 @@ function run({ f, st, call, scene, cam, ctr, name, toast, unhook, done }) {
         if (best) say(QUIPS.bird, best.x, best.z, best.id);
       }
       else if (x.t === 'bolt_self') { spawn(FX.bolt, { x: wx, y: 0, z: wz, life: .3, r: 0 }); const u = b.units.find(o => o.u === 'jupiter' && o.x === x.x && o.z === x.z); say(QUIPS.bolt_self, x.x, x.z, u ? u.id : 0, true); const fl = $('btFlash'); fl.classList.remove('on'); void fl.offsetWidth; fl.classList.add('on'); }
-      else if (x.t === 'fuel_out') { say(QUIPS.fuel_out, x.x, x.z, 0); for (let i = 0; i < 3; i++) spawn(FX.smoke, { x: wx, y: .8, z: wz, life: 1.2 }); }
+      else if (x.t === 'fuel_out') { say(QUIPS.fuel_out, x.x, x.z, 0); smoke(wx, .8, wz, 3, true, 1.2); }
     }
     for (const u of b.units) if (u.cd === UNIT[u.u].cd) { const v = UV.get(u.id); if (v) v.punch = .16; } // 撃った兵は少し跳ねる
   }
@@ -321,10 +318,10 @@ function run({ f, st, call, scene, cam, ctr, name, toast, unhook, done }) {
     const alive = new Set();
     for (const u of b.units) {
       alive.add(u.id);
-      if (!UV.has(u.id)) { const v = unitView(u); UV.set(u.id, v); if (u.side === 'atk') for (let i = 0; i < 3; i++) spawn(FX.smoke, { x: W(u.x), y: .1, z: W(u.z), life: .6 }); }
+      if (!UV.has(u.id)) { const v = unitView(u); UV.set(u.id, v); if (u.side === 'atk') dust(W(u.x), W(u.z), 3, .3); }
     }
     for (const [id, v] of UV) if (!alive.has(id)) {
-      spawn(FX.smoke, { x: W(v.x), y: .3, z: W(v.z), life: .9 });
+      smoke(W(v.x), .3, W(v.z), 2, false, .8); sparks(W(v.x), .3, W(v.z), 2, '#ffe9a8', 1.2);
       world.remove(v.m); if (v.mat) v.mat.dispose(); // 捨てるのはこの1体のために複製した材質だけ
       UV.delete(id);
     }
@@ -334,7 +331,12 @@ function run({ f, st, call, scene, cam, ctr, name, toast, unhook, done }) {
     b.blds.forEach((o, j) => {
       const v = BV[j];
       if (o.hp <= 0) {
-        if (!v.dead) { v.dead = true; v.m.visible = false; }
+        if (!v.dead) { // 崩れ始め：沈みながら傾き、土ぼこりと破片と火の粉
+          v.dead = true; v.fall = .7; const [x, z] = P(o.k);
+          dust(x, z, 10, .7); smoke(x, .3, z, 5, true, 1.8); spawn(FX.boom, { x, y: .3, z, life: .45, s: 1.2 }, '#ff9a3a');
+          many(8, () => spawn(FX.debris, { x: x + R(.25), y: .3 + Math.random() * v.h * .6, z: z + R(.25), vx: R(1.6), vy: 1.5 + Math.random() * 1.5, vz: R(1.6), life: 1 + Math.random() * .4, s: .8 + Math.random() * .8 }, Math.random() < .5 ? '#8f8578' : '#6b5d4c'));
+          shake(.14, .4);
+        }
         const [x, z] = P(o.k);
         for (let i = 0; i < 3; i++) { O.position.set(x + (rnd(o.k * 3 + i) - .5) * .6, .06, z + (rnd(o.k * 7 + i) - .5) * .6); O.scale.setScalar(.8 + rnd(o.k + i) * .8); O.rotation.set(i, i * 2, 0); O.updateMatrix(); rubble.setMatrixAt(r++, O.matrix); }
       }
@@ -366,7 +368,25 @@ function run({ f, st, call, scene, cam, ctr, name, toast, unhook, done }) {
     const dt = Math.min(.1, real), a = f.phase === 'run' ? Math.min(1, acc * 10) : 1;
     syncUnits(); syncBlds();
     // 建物：被弾で揺らす
-    b.blds.forEach((o, j) => { const v = BV[j]; if (o.hp < lastHp[j]) v.shake = .2; lastHp[j] = o.hp; if (v.shake > 0) { v.shake -= dt; const s = 1 + Math.sin(v.shake * 60) * .05 * (v.shake / .2); v.m.scale.y = v.y * s; } else v.m.scale.y = v.y; });
+    b.blds.forEach((o, j) => {
+      const v = BV[j]; if (o.hp < lastHp[j]) v.shake = .22; lastHp[j] = o.hp;
+      if (v.fall > 0) { // 崩れる：0.7秒で沈みきって消え、瓦礫が残る
+        v.fall = Math.max(0, v.fall - dt); const t = 1 - v.fall / .7;
+        v.m.position.set(v.x0 + R(.03) * (1 - t), -t * t * v.h * 1.1, v.z0 + R(.03) * (1 - t));
+        v.m.rotation.x = v.rx + Math.cos(v.tilt) * t * .45; v.m.rotation.z = v.rz + Math.sin(v.tilt) * t * .45;
+        if (!v.fall) v.m.visible = false;
+      } else if (!v.dead) {
+        if (v.shake > 0) { v.shake -= dt; const k = v.shake / .22; v.m.position.x = v.x0 + Math.sin(v.shake * 90) * .035 * k; v.m.position.z = v.z0 + Math.cos(v.shake * 70) * .025 * k; v.m.scale.y = v.y * (1 - .04 * k); }
+        else { v.m.position.x = v.x0; v.m.position.z = v.z0; v.m.scale.y = v.y; }
+        const f = burn(o.hp, o.max); // 体力が減ると燃える：火と黒い煙
+        if (f > 0) {
+          v.fire += dt * f * 16 * budget.mul;
+          while (v.fire >= 1) { v.fire--; spawn(FX.fire, { x: v.x0 + R(.28), y: v.h * (.45 + Math.random() * .4), z: v.z0 + R(.28), vx: R(.1), vy: .9 + Math.random() * .6, vz: R(.1), life: .45 + Math.random() * .35, s: .8 + f * .8 }); if (Math.random() < .35) smoke(v.x0, v.h * .9, v.z0, 1, true, 1.6 + f); }
+        }
+      } else { // 瓦礫がくすぶる
+        v.ember += dt * .9 * budget.mul; if (v.ember >= 1) { v.ember--; smoke(v.x0, .15, v.z0, 1, true, 1.4); }
+      }
+    });
     // 兵：前のコマと今のコマの間をなめらかに
     let ri = 0, bi = 0;
     const camQ = cam.quaternion, right = v3.set(1, 0, 0).applyQuaternion(camQ).clone();
@@ -388,11 +408,7 @@ function run({ f, st, call, scene, cam, ctr, name, toast, unhook, done }) {
     b.blds.forEach(o => { if (o.hp > 0 && o.hp < o.max && bi < BAR) { const [x, z] = P(o.k); bar(bi++, x, o.t === 'tower' ? 1.45 : 1.05, z, .7, o.hp / o.max, '#f0d98c', right); } });
     barBg.count = barFg.count = bi; barBg.instanceMatrix.needsUpdate = barFg.instanceMatrix.needsUpdate = true; if (bi) barFg.instanceColor.needsUpdate = true;
     // 見せ場
-    tickPool(FX.spark, dt, (s, t) => { O.position.set(s.x, s.y + t * .4, s.z); O.scale.setScalar((1 - t) * 1.4); O.rotation.set(t * 4, t * 6, 0); });
-    tickPool(FX.boom, dt, (s, t) => { O.position.set(s.x, s.y + t * .3, s.z); O.scale.setScalar(.4 + t * 2.2 * (1 - t * .6)); O.rotation.set(0, t, 0); });
-    tickPool(FX.smoke, dt, (s, t) => { O.position.set(s.x, s.y + t * 1.1, s.z); O.scale.setScalar(.5 + t * .9 - (t > .7 ? (t - .7) * 3 : 0)); O.rotation.set(t, t * 2, 0); });
-    tickPool(FX.bolt, dt, (s, t) => { O.position.set(s.x, s.y, s.z); O.scale.set(1, 1, 1); O.rotation.set(0, s.r + (t > .5 ? .6 : 0), 0); });
-    tickPool(FX.bird, dt, (s, t) => { O.position.set(s.x + Math.cos(s.r) * t * 1.5, s.y + t * .9 + Math.sin(t * 25) * .05, s.z + Math.sin(s.r) * t * 1.5); O.scale.set(1.3, .8, 1); O.rotation.set(0, -s.r, 0); });
+    tickAll(dt);
     if (markT > 0) { markT -= dt; marker.scale.setScalar(1 + (1.2 - markT) * .5); marker.material.opacity = Math.min(1, markT); if (markT <= 0) marker.visible = false; }
     glow.material.opacity = .45 + Math.sin(now / 260) * .15;
     // 吹き出し
@@ -412,13 +428,30 @@ function run({ f, st, call, scene, cam, ctr, name, toast, unhook, done }) {
     O.scale.set(w, 1, 1); O.updateMatrix(); barBg.setMatrixAt(i, O.matrix);
     O.scale.set(Math.max(.001, w * r), 1, 1); O.updateMatrix(); barFg.setMatrixAt(i, O.matrix); barFg.setColorAt(i, col.set(c).convertSRGBToLinear());
   }
+  const fireC = new T3.Color(), FIRE0 = lin('#fff3a8'), FIRE1 = lin('#ff8a1e'), FIRE2 = lin('#c0301c');
+  // 粒子をすべて進める。戦闘の後（結果の画面の間）も同じ動きで続ける
+  function tickAll(dt) {
+    const g = 9.8 * .55;
+    tickPool(FX.spark, dt, (s, t) => { s.vy -= g * dt; s.x += s.vx * dt; s.y += s.vy * dt; s.z += s.vz * dt; O.position.set(s.x, Math.max(.02, s.y), s.z); O.scale.set(s.s * (1 - t), s.s * (1 - t) * 2.2, s.s * (1 - t)); O.rotation.set(0, 0, Math.atan2(s.vx, s.vy)); });
+    tickPool(FX.boom, dt, (s, t) => { O.position.set(s.x, s.y + t * .3, s.z); O.scale.setScalar(s.s * (.4 + t * 2.4 * (1 - t * .55)) * (1 - t * t)); O.rotation.set(0, t, 0); });
+    tickPool(FX.fire, dt, (s, t, i, p) => { s.x += s.vx * dt; s.y += s.vy * dt; s.z += s.vz * dt; O.position.set(s.x, s.y, s.z); const k = s.s * (1 - t) * (.8 + Math.sin((s.age + i) * 30) * .2); O.scale.set(k, k * 1.6, k); O.rotation.set(0, i, 0); fireC.copy(t < .4 ? FIRE0 : FIRE1).lerp(t < .4 ? FIRE1 : FIRE2, t < .4 ? t / .4 : (t - .4) / .6); p.m.setColorAt(i, fireC); p.dirtyC = 1; });
+    tickPool(FX.smoke, dt, (s, t) => { s.x += s.vx * dt; s.y += s.vy * dt * (1 - t * .5); s.z += s.vz * dt; O.position.set(s.x, s.y, s.z); O.scale.setScalar(s.s * (.5 + t * 1.3) * (t > .75 ? 1 - (t - .75) * 4 : 1)); O.rotation.set(t, t * 2, 0); });
+    tickPool(FX.dust, dt, (s, t) => { const d = 1 - t * .7; s.x += s.vx * dt * d; s.y += s.vy * dt * d; s.z += s.vz * dt * d; O.position.set(s.x, s.y, s.z); O.scale.set(s.s * (.6 + t * 1.2) * (1 - t * t), s.s * (.4 + t * .5) * (1 - t * t), s.s * (.6 + t * 1.2) * (1 - t * t)); O.rotation.set(0, t * 2, 0); });
+    tickPool(FX.debris, dt, (s, t) => { if (s.y > .03) { s.vy -= g * 1.6 * dt; s.x += s.vx * dt; s.y += s.vy * dt; s.z += s.vz * dt; } else { s.y = .03; s.vx *= .9; s.vz *= .9; } O.position.set(s.x, s.y, s.z); O.scale.setScalar(s.s * (t > .8 ? (1 - t) * 5 : 1)); O.rotation.set(s.age * 7, s.age * 5, 0); });
+    tickPool(FX.bolt, dt, (s, t) => { O.position.set(s.x, s.y, s.z); O.scale.set(1, 1, 1); O.rotation.set(0, s.r + (t > .5 ? .6 : 0), 0); });
+    tickPool(FX.bird, dt, (s, t) => { O.position.set(s.x + Math.cos(s.r) * t * 1.5, s.y + t * .9 + Math.sin(t * 25) * .05, s.z + Math.sin(s.r) * t * 1.5); O.scale.set(1.3, .8, 1); O.rotation.set(0, -s.r, 0); });
+    if (FX.fire.dirtyC) { FX.fire.m.instanceColor.needsUpdate = true; FX.fire.dirtyC = 0; }
+    // 画面の揺れ：島ごと（world）を少しずらす。カメラには触らない
+    if (shakeT > 0) { shakeT = Math.max(0, shakeT - dt); const a = shakeA * (shakeT > 0 ? 1 : 0) * Math.min(1, shakeT / .15); world.position.set(R(a), 0, R(a)); if (!shakeT) world.position.set(0, 0, 0); }
+    sea.userData.update(budget.shake ? performance.now() / 1000 : 0);
+  }
   function tickPool(p, dt, fn) {
     let any = false;
     p.it.forEach((s, i) => {
       if (s.life <= 0) return; any = true;
       s.age += dt;
       if (s.age >= s.life) { s.life = 0; O.position.set(0, -50, 0); O.scale.setScalar(0); }
-      else fn(s, s.age / s.life);
+      else fn(s, s.age / s.life, i, p);
       O.updateMatrix(); p.m.setMatrixAt(i, O.matrix);
     });
     if (any) p.m.instanceMatrix.needsUpdate = true;
@@ -446,7 +479,15 @@ function run({ f, st, call, scene, cam, ctr, name, toast, unhook, done }) {
     $('btBack').onclick = () => leave(out);
   }
   let left = false, lt = 0;
-  function lingerFx(t) { const dt = Math.min(.1, lt ? (t - lt) / 1000 : 0); lt = t; for (const k in FX) tickPool(FX[k], dt, (s, u) => { O.position.set(s.x, s.y + u * .8, s.z); O.scale.setScalar((1 - u) * .8); }); }
+  let party = 0, partyAcc = 0; // 勝った時の金の花火（結果の画面の後ろで数秒だけ）
+  function lingerFx(t) {
+    const dt = Math.min(.1, lt ? (t - lt) / 1000 : 0); lt = t;
+    if (party > 0) {
+      party -= dt; partyAcc += dt;
+      if (partyAcc > .6) { partyAcc = 0; const x = R(4), z = R(3) + 1, y = 2.2 + Math.random() * 1.2; many(10, (i, m) => { const a = i / m * 6.28, e = Math.random() * 1.2; spawn(FX.spark, { x, y, z, vx: Math.cos(a) * (1.6 + e), vy: 1.2 + Math.random() * 1.6, vz: Math.sin(a) * (1.6 + e), life: .9 + Math.random() * .4, s: 1.4 }, i % 3 ? '#ffd96a' : '#fff6d8'); }); spawn(FX.boom, { x, y, z, life: .3, s: .5 }, '#ffe08a'); }
+    }
+    tickAll(dt);
+  }
   function show(out, local) {
     openBattle.last.out = out;
     const pct = out ? out.pct : local.pct, kind = resultKind({ quit: b.quit, pct, sent: !!out });
@@ -456,7 +497,7 @@ function run({ f, st, call, scene, cam, ctr, name, toast, unhook, done }) {
     const list = (o, f) => Object.entries(o || {}).filter(([, n]) => n > 0).map(f).join('・');
     const row = (img, k, v, cls = '', sub = '') => `<div class="kv"><img src="assets/ui/${img}.webp" alt=""><span>${esc(k)}${sub ? `<small class="sub">${esc(sub)}</small>` : ''}</span><b class="num ${cls}">${esc(v)}</b></div>`;
     rows.push(row('power', '壊した割合', pct + '%'));
-    if (out) rows.push(row('res-w', '奪った素材', list(out.loot, ([r, n]) => RES[r] + n) || 'なし'));
+    if (out) { const loot = list(out.loot, ([r, n]) => RES[r] + n) || 'なし'; rows.push(row('res-w', '奪った素材', loot, loot.length > 8 ? 'long' : '')); }
     const lostN = Object.values(lost || {}).reduce((a, n) => a + n, 0);
     rows.push(row('troop-mars', '失った兵', lostN + '人', '', (list(lost, ([u, n]) => uName(u) + n) || '') + (local.capDown ? (lostN ? '。' : '') + capName(capKey) + 'は倒れた（しばらく休む）' : '')));
     if (out) rows.push(row('shield', '燃え落ちた建物', out.burnt ? '1棟' : '0棟', '', out.burnt ? '「' + name + '」の' + out.burnt : ''));
@@ -464,10 +505,24 @@ function run({ f, st, call, scene, cam, ctr, name, toast, unhook, done }) {
     if (out && out.ext) rows.push(row('res-e', '増援', '30秒延長', '', 'エネルギー' + ENERGY.ext + 'を使った'));
     else if (local.ext && out && !out.ext) rows.push(row('res-e', '増援', 'なし', '', '締めた時にエネルギーが足りず、延長は無しで数えた'));
     $('btResList').innerHTML = rows.join('');
+    rollNumbers($('btResList'));
+    if (kind === '勝ち' && party <= 0) party = budget.shake ? 2.4 : 1.2; // 金の花火は4回ほど（粒は使い回しの器の中だけ）
     const note = $('btResNote');
     note.hidden = !!out; note.textContent = out ? '' : '戦闘の通信に失敗しました。電波を確かめて「再試行」を押してください。送れないまま時間がたつと、兵を置かなかった戦いとして締められます。';
     $('btRetry').hidden = !!out;
     $('btRes').hidden = false; $('btBack').focus({ preventScroll: true });
+  }
+  // 結果の数字を0から数え上げる（行は CSS で順に出る）。動きを減らす設定ではそのまま出す
+  function rollNumbers(root) {
+    root.querySelectorAll('.kv').forEach((r, i) => r.style.setProperty('--i', i));
+    if (!budget.shake) return;
+    root.querySelectorAll('b.num').forEach((el, i) => {
+      const m = /^([+−]?)(\d+)(\D*)$/.exec(el.textContent); if (!m) return;
+      const n = +m[2], t0 = performance.now() + 180 + i * 70, dur = 650;
+      el.textContent = m[1] + '0' + m[3];
+      const step = now => { const t = (now - t0) / dur; el.textContent = m[1] + countUp(n, t) + m[3]; if (t < 1 && el.isConnected) requestAnimationFrame(step); };
+      requestAnimationFrame(step);
+    });
   }
   function leave(out) {
     left = true;
