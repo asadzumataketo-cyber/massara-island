@@ -6,7 +6,11 @@ import { makeBots } from './bots.mjs';
 
 const bots = makeBots();
 const pick = band => bots.find(b => b.band === band && !b.shieldMin);
-export const me = JSON.parse(JSON.stringify(pick('中堅'))), foe = JSON.parse(JSON.stringify(pick('上位')));
+export const me = JSON.parse(JSON.stringify(pick('中堅')));
+let foe = JSON.parse(JSON.stringify(pick('上位')));
+// 攻め先を名前で選ぶ。battle-check は、戦闘の最初のカメラ（390×664）で画面の真ん中あたりに置ける岸が多く、家のある島を使う
+// （岸の位置は島の形＝種で決まる）
+export const setFoe = name => { foe = JSON.parse(JSON.stringify(bots.find(o => o.name === name))); };
 me.st.g0 = 1; if (!me.st.captain) me.st.captain = 'jupiter'; me.st.capRest = 0;
 me.st.troops = { mars: 12, diana: 8, inf: 6 }; me.st.r.e = 60; me.st.c = 1280; me.st.log = [];
 const now0 = Date.now();

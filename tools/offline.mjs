@@ -7,7 +7,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { api } from './fake-island.mjs';
+import { api, setFoe } from './fake-island.mjs';
+setFoe('みかん畑'); // 置ける岸が画面の真ん中に15か所ある島（ボット島の中でいちばん多い）
 
 const require = createRequire(import.meta.url);
 const pw = require('playwright');
