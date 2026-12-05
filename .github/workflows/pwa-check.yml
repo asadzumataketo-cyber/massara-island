@@ -1,0 +1,37 @@
+name: PWA validation and icons
+on:
+  push:
+    branches: ['chatgpt/C10']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save --package-lock=false sharp@0.34.5
+      - run: node scripts/icons.mjs
+      - run: npm test
+      - name: Verify generated PNGs
+        run: |
+          node --input-type=module <<'NODE'
+          import sharp from 'sharp';
+          import fs from 'node:fs';
+          for(const [name,size] of [['pwa-192.png',192],['pwa-512.png',512],['pwa-maskable-512.png',512]]){
+            const f='assets/ui/'+name;
+            const m=await sharp(f).metadata();
+            if(m.width!==size||m.height!==size||m.format!=='png') throw Error('size '+name);
+            const b=fs.readFileSync(f).toString('base64');
+            for(let i=0;i<b.length;i+=4096) console.log('PWA_PNG:'+name+':'+i+':'+b.slice(i,i+4096));
+            console.log('PWA_END:'+name+':'+b.length);
+          }
+          NODE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pwa-icons
+          path: assets/ui/pwa-*.png
