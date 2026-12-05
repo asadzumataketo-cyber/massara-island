@@ -108,8 +108,9 @@ export function rates(st) { // 1分あたり
 }
 export const can = (st, c) => Object.entries(c).every(([r, n]) => (st.r[r] || 0) >= n);
 export const pay = (st, c) => Object.entries(c).forEach(([r, n]) => { st.r[r] -= n; });
+// 旧形式の生成器との互換性を保つ。実プレイヤーはmigrateで所有一覧を初期化する。
 export function newState(seed, name) {
-  return { seed, name, r: { w: 5, s: 0, f: 20, i: 0, e: E0 }, c: 0, blds: [{ t: 'hut', k: HOME }], v: ['たけし', 'さくら'], troops: { mars: 0, diana: 0, inf: 0 }, captain: null, caps: [], capRest: 0, g0: 0, lv: 0, t: {}, last: Date.now(), acc: { grow: 0, starve: 0, inc: 0 }, log: [], g: 0, gq: [0, 0], cd: {}, scout: {} };
+  return { seed, name, r: { w: 5, s: 0, f: 20, i: 0, e: E0 }, c: 0, blds: [{ t: 'hut', k: HOME }], v: ['たけし', 'さくら'], troops: { mars: 0, diana: 0, inf: 0 }, captain: null, capRest: 0, g0: 0, lv: 0, t: {}, last: Date.now(), acc: { grow: 0, starve: 0, inc: 0 }, log: [], g: 0, gq: [0, 0], cd: {}, scout: {} };
 }
 // 古い保存データを今の形にする（その場で書き換えて返す。何度かけても同じ）
 export function migrate(st) {
@@ -130,7 +131,7 @@ export function firstGacha(st, rnd) {
   if (st.captain || st.g0) throw new Error('初回ガチャは引き済みです');
   if (army(st) > TROOP_MAX - STARTER_TROOPS.mars) throw new Error('兵の空きが3人必要です');
   const keys = Object.keys(CAPTAINS), captain = keys[Math.floor(rnd() * keys.length)];
-  st.captain = captain; st.caps = [captain]; st.g0 = 1;
+  st.captain = captain; if (Array.isArray(st.caps)) st.caps = [captain]; st.g0 = 1;
   for (const k in STARTER_TROOPS) st.troops[k] += STARTER_TROOPS[k];
   return { captain };
 }
