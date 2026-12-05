@@ -3,6 +3,7 @@ import { createClient } from 'jsr:@supabase/supabase-js@2';
 import * as G from './rules.js';
 import * as B from './battle.js';
 import * as P from './promo.js';
+import { deletionProblem, DELETE_MESSAGES } from './account.js';
 
 const sb = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });
 const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
@@ -331,6 +332,17 @@ Deno.serve(async (req) => {
     }
     const id = String(b.id || ''), secret = String(b.secret || '');
     if (!/^[0-9a-f-]{36}$/.test(id)) fail('ログイン情報がありません');
+    if (act === 'delete_account') {
+      const row = await load(id), hash = await sha(secret);
+      const problem = deletionProblem(row, hash, b.confirm, Date.now());
+      if (problem) fail(DELETE_MESSAGES[problem]);
+      // 期限切れの戦闘を通常の処理で精算してから、DB側でも再度確認する。
+      await sweepExpired(id);
+      const { data, error } = await sb.rpc('isl_delete_account', { p_id: id, p_secret_hash: hash, p_confirm: b.confirm });
+      if (error) throw error;
+      if (data !== 'ok') fail(DELETE_MESSAGES[data as keyof typeof DELETE_MESSAGES] || '島を削除できませんでした');
+      return J({ ok: true });
+    }
     if (act === 'state') return J(await mine(id, secret, () => null));
     if (act === 'gather') return J(await mine(id, secret, (st, t, now) => {
       const ks: number[] = (Array.isArray(b.ks) ? b.ks : []).slice(0, 20).map(Number);
