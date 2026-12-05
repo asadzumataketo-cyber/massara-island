@@ -1,0 +1,35 @@
+// 撮影と確認のための偽のサーバー（本番の Supabase にはつながない）。島の Edge Function と同じ形の返事を、
+// rules.js・battle.js とボット島の生成器（bots.mjs）で作る。自分の島は「中堅」のボット島、攻め先は「上位」のボット島。
+import * as G from '../rules.js';
+import * as B from '../battle.js';
+import { makeBots } from './bots.mjs';
+
+const bots = makeBots();
+const pick = band => bots.find(b => b.band === band && !b.shieldMin);
+export const me = JSON.parse(JSON.stringify(pick('中堅'))), foe = JSON.parse(JSON.stringify(pick('上位')));
+me.st.g0 = 1; if (!me.st.captain) me.st.captain = 'jupiter'; me.st.capRest = 0;
+me.st.troops = { mars: 12, diana: 8, inf: 6 }; me.st.r.e = 60; me.st.c = 1280; me.st.log = [];
+const now0 = Date.now();
+me.st.last = now0;
+const view = row => {
+  const st = row.st, now = Date.now();
+  return { id: row.id, name: row.name, st: { ...st, army: G.army(st) }, now, rates: G.rates(st), cap: G.cap(st), ecap: G.ecap(st), total: G.total(st), homes: G.homes(st), def: G.defense(st), workers: G.workers(st), trophies: row.trophies, shield: 0, troops: st.troops, captain: st.captain, capRest: st.capRest, g0: st.g0 };
+};
+let battle = null, forceWin = false;
+export const setWin = w => { forceWin = w; }; // forceWin：勝ちの結果画面を撮るため、撮影の時だけ壊した割合を72%として返す
+export function api(body) {
+  const a = body.act;
+  if (a === 'state' || a === 'gather') return view(me);
+  if (a === 'battle_start') {
+    const T = G.genIsland(foe.st.seed), snap = B.snapshot(foe.st, T), army = { troops: { ...me.st.troops }, cap: me.st.captain };
+    battle = { snap, seed: 12345, army };
+    return { bid: '00000000-0000-4000-8000-000000000001', seed: 12345, snap, army, endsAt: Date.now() + 150e3 };
+  }
+  if (a === 'battle_end') {
+    const sum = B.summary(B.run(battle.snap, battle.seed, battle.army, body.cmds || [])); if (forceWin) sum.pct = 72;
+    const loot = sum.pct >= 50 ? { w: 120, s: 80, f: 40 } : { w: 30 };
+    return { ...view(me), out: { pct: sum.pct, loot, burnt: sum.pct >= 50 ? '倉庫' : null, lost: sum.lost, trophies: { att: sum.pct >= 50 ? 24 : -8, def: 0 }, ext: sum.ext } };
+  }
+  return view(me);
+}
+

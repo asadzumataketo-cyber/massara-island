@@ -8,9 +8,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
-import * as G from '../rules.js';
-import * as B from '../battle.js';
-import { makeBots } from './bots.mjs';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
@@ -26,43 +23,16 @@ const server = http.createServer((req, res) => {
 await new Promise(r => server.listen(0, '127.0.0.1', r));
 const base = `http://127.0.0.1:${server.address().port}/index.html`;
 
-/* ---------- 偽のサーバー ---------- */
-const bots = makeBots();
-const pick = band => bots.find(b => b.band === band && !b.shieldMin);
-const me = JSON.parse(JSON.stringify(pick('中堅'))), foe = JSON.parse(JSON.stringify(pick('上位')));
-me.st.g0 = 1; if (!me.st.captain) me.st.captain = 'jupiter'; me.st.capRest = 0;
-me.st.troops = { mars: 12, diana: 8, inf: 6 }; me.st.r.e = 60; me.st.c = 1280; me.st.log = [];
-const now0 = Date.now();
-me.st.last = now0;
-const view = row => {
-  const st = row.st, now = Date.now();
-  return { id: row.id, name: row.name, st: { ...st, army: G.army(st) }, now, rates: G.rates(st), cap: G.cap(st), ecap: G.ecap(st), total: G.total(st), homes: G.homes(st), def: G.defense(st), workers: G.workers(st), trophies: row.trophies, shield: 0, troops: st.troops, captain: st.captain, capRest: st.capRest, g0: st.g0 };
-};
-let battle = null, forceWin = false; // forceWin：勝ちの結果画面を撮るため、撮影の時だけ壊した割合を72%として返す
-function api(body) {
-  const a = body.act;
-  if (a === 'state' || a === 'gather') return view(me);
-  if (a === 'battle_start') {
-    const T = G.genIsland(foe.st.seed), snap = B.snapshot(foe.st, T), army = { troops: { ...me.st.troops }, cap: me.st.captain };
-    battle = { snap, seed: 12345, army };
-    return { bid: '00000000-0000-4000-8000-000000000001', seed: 12345, snap, army, endsAt: Date.now() + 150e3 };
-  }
-  if (a === 'battle_end') {
-    const sum = B.summary(B.run(battle.snap, battle.seed, battle.army, body.cmds || [])); if (forceWin) sum.pct = 72;
-    const loot = sum.pct >= 50 ? { w: 120, s: 80, f: 40 } : { w: 30 };
-    return { ...view(me), out: { pct: sum.pct, loot, burnt: sum.pct >= 50 ? '倉庫' : null, lost: sum.lost, trophies: { att: sum.pct >= 50 ? 24 : -8, def: 0 }, ext: sum.ext } };
-  }
-  return view(me);
-}
-
+/* ---------- 偽のサーバー（tools/fake-island.mjs） ---------- */
+import { api, me, setWin } from './fake-island.mjs';
 /* ---------- ブラウザ ---------- */
 const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
 const report = [];
 const log = (...a) => { const s = a.join(' '); console.log(s); report.push(s); };
 
-async function run(name, viewport, win) {
-  forceWin = !!win;
-  const ctx = await browser.newContext({ viewport, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+async function run(name, viewport, win, reduced) {
+  setWin(!!win);
+  const ctx = await browser.newContext({ viewport, deviceScaleFactor: 2, isMobile: true, hasTouch: true, reducedMotion: reduced ? 'reduce' : 'no-preference' });
   const page = await ctx.newPage();
   const errs = [];
   page.on('pageerror', e => errs.push(String(e)));
@@ -130,6 +100,7 @@ async function run(name, viewport, win) {
   await page.waitForFunction(() => !document.getElementById('btRes').hidden, null, { timeout: 20000 });
   await page.waitForTimeout(1200);
   await shot('result');
+  if (reduced) log(`[${name}] 動きを減らす設定：結果の行のアニメーション`, await page.evaluate(() => getComputedStyle(document.querySelector('.res-list .kv')).animationName), '島の揺れ', await page.evaluate(async () => { const g = await import('/game.js'); const w = g.scene.children.find(o => o.isGroup && o.children.some(c => c.layers.mask === 2)); return w ? w.position.toArray().join(',') : 'なし'; }));
   const small = await page.evaluate(() => [...document.querySelectorAll('button')].filter(b => b.offsetParent && getComputedStyle(b).visibility !== 'hidden').map(b => { const r = b.getBoundingClientRect(); return { id: b.id || b.dataset.u || b.dataset.go || b.textContent.trim().slice(0, 8), w: r.width, h: r.height }; }).filter(s => s.w < 44 || s.h < 44));
   log(`[${name}] 44px 未満のボタン`, JSON.stringify(small));
   await page.evaluate(() => document.getElementById('btBack').click()); await page.waitForTimeout(1200);
@@ -142,6 +113,7 @@ async function run(name, viewport, win) {
 let errTotal = 0;
 errTotal += await run('390x844', { width: 390, height: 844 });
 errTotal += await run('844x390', { width: 844, height: 390 }, true);
+errTotal += await run('390x844-reduced', { width: 390, height: 844 }, true, true); // 動きを減らす設定
 await browser.close(); server.close();
 fs.writeFileSync(path.join(outDir, `${prefix}-log.txt`), report.join('\n') + '\n');
 process.exit(errTotal ? 1 : 0);
