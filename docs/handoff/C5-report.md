@@ -11,3 +11,6 @@
 API: POST {act:'gacha',id,secret,pay:'c'|'mat'}。返却は通常view + out:{kind:'captain'|'troops',key,n,refund}。nは実際の獲得数、refundは実際の加算額。隊長獲得時はn=1。
 
 検品: 作成した同一のgachaRoll関数の独立検査5ケース成功（新隊長・重複・超過・不足・通貨上限）。Node用tests/gacha.test.jsを8件追加。既存migrateテストを所有一覧の仕様に整合。npm test全件、SQL/本番の検証は未実施（cloneがDNS制限で不可）。本番未変更。C3/C4と合わせ統合検証必須。
+
+## 統合CIで見つかった互換性修正
+初回C7 GitHub Actions（run 47483519079）は172件中171件成功。失敗は既存seed_bots.sqlと生成結果の不一致（caps追加）のみ。保護されたtools/bots.mjs、supabase/seed_bots.sqlを編集せず、newStateは従来の形、firstGachaは既にcapsが存在する場合に更新、サーバーjoinはmigrate(newState(...))で実プレイヤーを新形式にする。既存ロードは既にmigrate済み。旧生成器に影響しない回帰テストを追加。再実行結果はC7で確認する。
