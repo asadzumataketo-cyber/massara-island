@@ -44,6 +44,14 @@ export const CAPTAINS = {
   hayabusa: { n: 'アッキピテル', who: 'とめ', kind: 'air', good: '空から攻撃し、城壁を越える', quirk: '燃料切れで勝手に帰る' }
 };
 export const STARTER_TROOPS = { mars: 3 };
+// 兵の所持上限と追加召喚。既存の上限が未定義だったため暫定100人。
+export const TROOP_MAX = 100;
+export const GACHA_REFUND = 50;
+export const GACHA_COIN = 500;
+export const GACHA_MAT = Object.freeze({ w:30, s:30, i:10, f:30 });
+export const GACHA_CAPTAIN_RATE = .1;
+export const GACHA_FAVOR = Object.freeze({ jupiter:'mars', neptune:'inf', hayabusa:'diana' });
+
 export const COST = { scout: { f: 5 }, spy: { s: 10, f: 10 } };
 
 export function rng(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
@@ -101,13 +109,15 @@ export function rates(st) { // 1分あたり
 export const can = (st, c) => Object.entries(c).every(([r, n]) => (st.r[r] || 0) >= n);
 export const pay = (st, c) => Object.entries(c).forEach(([r, n]) => { st.r[r] -= n; });
 export function newState(seed, name) {
-  return { seed, name, r: { w: 5, s: 0, f: 20, i: 0, e: E0 }, c: 0, blds: [{ t: 'hut', k: HOME }], v: ['たけし', 'さくら'], troops: { mars: 0, diana: 0, inf: 0 }, captain: null, capRest: 0, g0: 0, lv: 0, t: {}, last: Date.now(), acc: { grow: 0, starve: 0, inc: 0 }, log: [], g: 0, gq: [0, 0], cd: {}, scout: {} };
+  return { seed, name, r: { w: 5, s: 0, f: 20, i: 0, e: E0 }, c: 0, blds: [{ t: 'hut', k: HOME }], v: ['たけし', 'さくら'], troops: { mars: 0, diana: 0, inf: 0 }, captain: null, caps: [], capRest: 0, g0: 0, lv: 0, t: {}, last: Date.now(), acc: { grow: 0, starve: 0, inc: 0 }, log: [], g: 0, gq: [0, 0], cd: {}, scout: {} };
 }
 // 古い保存データを今の形にする（その場で書き換えて返す。何度かけても同じ）
 export function migrate(st) {
   if (!st.troops) st.troops = { mars: 0, diana: 0, inf: 0 };
   if ('army' in st) { st.troops.mars += st.army || 0; delete st.army; }
   if (st.captain === undefined) st.captain = null;
+  const owned = Array.isArray(st.caps) ? st.caps : [];
+  st.caps = [...new Set([...owned, st.captain].filter(k => Object.hasOwn(CAPTAINS, k)))];
   if (st.capRest === undefined) st.capRest = 0;
   if (st.g0 === undefined) st.g0 = 0;
   if (st.r.e === undefined) st.r.e = E0;
@@ -117,11 +127,35 @@ export function migrate(st) {
 }
 // 初回ガチャ：隊長を3人から等確率で1人。見習い兵もつく。rnd は乱数関数
 export function firstGacha(st, rnd) {
-  if (st.captain) throw new Error('初回ガチャは引き済みです');
+  if (st.captain || st.g0) throw new Error('初回ガチャは引き済みです');
+  if (army(st) > TROOP_MAX - STARTER_TROOPS.mars) throw new Error('兵の空きが3人必要です');
   const keys = Object.keys(CAPTAINS), captain = keys[Math.floor(rnd() * keys.length)];
-  st.captain = captain; st.g0 = 1;
+  st.captain = captain; st.caps = [captain]; st.g0 = 1;
   for (const k in STARTER_TROOPS) st.troops[k] += STARTER_TROOPS[k];
   return { captain };
+}
+// 支払いと結果を同じ保存状態に反映する。クライアントから結果は受け取らない。
+export function gachaRoll(st,rnd,payment) {
+  if (!st.g0 || !st.captain) throw new Error('先に初回の神託召喚を行ってください');
+  if (payment !== 'c' && payment !== 'mat') throw new Error('支払い方法を選んでください');
+  if (payment === 'c' ? (st.c || 0) < GACHA_COIN : !can(st,GACHA_MAT)) throw new Error('召喚に必要な素材またはアウルムが足りません');
+  const caps = [...new Set([...(Array.isArray(st.caps)?st.caps:[]),st.captain].filter(k=>Object.hasOwn(CAPTAINS,k)))];
+  const choose = keys => keys[Math.floor(rnd()*keys.length)];
+  let kind, key, n=0, refund=0;
+  if (rnd()<GACHA_CAPTAIN_RATE) {
+    key=choose(Object.keys(CAPTAINS));
+    if (!caps.includes(key)) { kind='captain'; caps.push(key); n=1; }
+    else { kind='troops'; key=GACHA_FAVOR[key]; n=5; }
+  } else { kind='troops'; key=choose(Object.keys(TROOPS)); n=1+Math.floor(rnd()*3); }
+  if (payment==='c') st.c-=GACHA_COIN; else pay(st,GACHA_MAT);
+  st.caps=caps;
+  if (kind==='troops') {
+    const got=Math.max(0,Math.min(n,TROOP_MAX-army(st)));
+    st.troops[key]+=got;
+    refund=Math.min((n-got)*GACHA_REFUND,Math.max(0,COIN_MAX-st.c));
+    st.c+=refund; n=got;
+  }
+  return {kind,key,n,refund};
 }
 export function addLog(st, m, bad, now) { st.log.push({ at: now || Date.now(), m, bad: bad ? 1 : 0 }); if (st.log.length > 30) st.log.splice(0, st.log.length - 30); }
 export function freeName(st) { const used = new Set(st.v); return NAMES.find(n => !used.has(n)) || ('ななし' + st.v.length); }
@@ -141,7 +175,7 @@ export function settle(st, T, now, rnd) {
         const b = st.blds[i], tr = TROOPS[b.train] || TROOPS.mars, key = TROOPS[b.train] ? b.train : 'mars';
         if (st.bot) continue;
         b.p = (b.p || 0) + m / tr.mins;
-        while (b.p >= 1 - 1e-9) { b.p -= 1; if (can(st, tr.cost)) { pay(st, tr.cost); st.troops[key]++; } }
+        while (b.p >= 1 - 1e-9) { b.p -= 1; if (army(st) < TROOP_MAX && can(st, tr.cost)) { pay(st, tr.cost); st.troops[key]++; } }
       } else st.r[d.job] = Math.min(C, st.r[d.job] + d.rate * m);
     }
     if (eRate) st.r.e = Math.min(EC, (st.r.e || 0) + eRate * m); // フルメンは村人がいなくても動く

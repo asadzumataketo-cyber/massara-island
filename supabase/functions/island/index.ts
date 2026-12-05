@@ -32,7 +32,7 @@ async function saveRow(row: Row, extra: Record<string, unknown> = {}) {
 function view(row: Row) {
   const st = row.st, now = Date.now();
   // 古い画面との互換のため、返す st にだけ army を足す（保存データには書かない）。新しい画面に入れ替わったら外す
-  return { id: row.id, name: row.name, st: { ...st, army: G.army(st) }, now, rates: G.rates(st), cap: G.cap(st), ecap: G.ecap(st), total: G.total(st), homes: G.homes(st), def: G.defense(st), workers: G.workers(st), trophies: row.trophies, shield: Math.max(0, Date.parse(row.shield_until) - now), troops: st.troops, captain: st.captain, capRest: st.capRest, g0: st.g0 };
+  return { id: row.id, name: row.name, st: { ...st, army: G.army(st) }, now, rates: G.rates(st), cap: G.cap(st), ecap: G.ecap(st), total: G.total(st), homes: G.homes(st), def: G.defense(st), workers: G.workers(st), trophies: row.trophies, shield: Math.max(0, Date.parse(row.shield_until) - now), troops: st.troops, captain: st.captain, caps: st.caps, capRest: st.capRest, g0: st.g0 };
 }
 // 自分の島を読み込み→時間を進める→処理→保存（競合したらやり直し）
 async function mine(id: string, secret: string, fn: (st: any, T: string[], now: number, row: Row) => unknown) {
@@ -440,6 +440,14 @@ Deno.serve(async (req) => {
     if (act === 'expand') return J(await mine(id, secret, (st) => {
       const nx = G.LV[st.lv + 1]; if (!nx) fail('島はすべて開拓済みです'); if (!G.can(st, nx.c!)) fail('素材が足りません');
       G.pay(st, nx.c!); st.lv++; return { lv: st.lv };
+    }));
+    if (act === 'gacha') return J(await mine(id, secret, (st, _t, now) => {
+      const w = P.takeToken(st.gachaRq, now);
+      if (!w) fail('召喚は1分に10回までです');
+      // 楽観ロックで支払い・報酬・回数をまとめて保存。乱数はサーバーで決める。
+      const rnd = () => crypto.getRandomValues(new Uint32Array(1))[0] / 4294967296;
+      try { const out = G.gachaRoll(st, rnd, b.pay); st.gachaRq = w; return out; }
+      catch (e) { fail((e as Error).message); }
     }));
     if (act === 'gacha0') return J(await mine(id, secret, (st) => {
       try { return G.firstGacha(st, Math.random); } catch (e) { fail((e as Error).message); }

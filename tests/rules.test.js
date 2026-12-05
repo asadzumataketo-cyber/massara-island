@@ -32,7 +32,7 @@ test('migrate は2回かけても同じ', () => {
 
 test('migrate は新しい形のデータを壊さない', () => {
   const st = newState(1, 'new');
-  st.troops.diana = 2; st.captain = 'jupiter'; st.g0 = 1;
+  st.troops.diana = 2; st.captain = 'jupiter'; st.caps = ['jupiter']; st.g0 = 1;
   const before = JSON.stringify(st);
   assert.equal(JSON.stringify(migrate(st)), before);
 });
