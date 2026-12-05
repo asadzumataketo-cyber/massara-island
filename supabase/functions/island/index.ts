@@ -4,6 +4,8 @@ import * as G from './rules.js';
 import * as B from './battle.js';
 import * as P from './promo.js';
 import { deletionProblem, DELETE_MESSAGES } from './account.js';
+import { checkName } from './names.js';
+import { UUID_RE, targetProblem, reportProblem, blockedTargets, hideBlocked } from './safety.js';
 
 const sb = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });
 const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
@@ -13,7 +15,6 @@ const fail = (m: string) => { throw new Err(m); };
 const islands = new Map<number, string[]>();
 const T = (seed: number) => { if (!islands.has(seed)) islands.set(seed, G.genIsland(seed)); return islands.get(seed)!; };
 async function sha(s: string) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
-const cleanName = (s: unknown) => String(s || '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 12);
 const iso = (ms: number) => new Date(ms).toISOString();
 
 type Row = { id: string; name: string; st: any; ver: number; trophies: number; shield_until: string; battle_until?: string | null; secret_hash?: string };
@@ -57,9 +58,26 @@ function lose(st: any, n: number) {
   for (const u of ['mars', 'inf', 'diana']) { const k = Math.min(n, st.troops[u]); st.troops[u] -= k; n -= k; }
 }
 
+// 通報・ブロックは必ず本人認証後に処理する。
+async function authenticate(id: string, secret: string) {
+  const me = await load(id);
+  if (me.secret_hash !== await sha(secret)) fail('ログイン情報が違います');
+  return me;
+}
+async function blockedIds(id: string) {
+  const { data, error } = await sb.from('isl_blocks').select('player,target').or(`player.eq.${id},target.eq.${id}`);
+  if (error) throw error;
+  return blockedTargets(id, data || []);
+}
+async function checkOpponent(id: string, to: string) {
+  const problem = targetProblem(id,to); if (problem) fail(problem);
+  if ((await blockedIds(id)).has(to.toLowerCase())) fail('この島とは対戦できません');
+}
+
 // 対戦：相手と自分の両方を更新
 async function attack(id: string, secret: string, to: string, kind: 'scout' | 'spy' | 'raid') {
-  if (id === to) fail('自分の島は攻撃できません');
+  await authenticate(id, secret);
+  await checkOpponent(id, to);
   for (let tries = 0; tries < 4; tries++) {
     const [a, d] = await Promise.all([load(id), load(to)]);
     if (a.secret_hash !== await sha(secret)) fail('ログイン情報が違います');
@@ -144,6 +162,7 @@ async function battleStart(id: string, secret: string, to: string) {
   if (id === to) fail('自分の島は攻撃できません');
   if (!/^[0-9a-f-]{36}$/.test(to)) fail('相手が見つかりません');
   const me = await load(id); if (me.secret_hash !== await sha(secret)) fail('ログイン情報が違います');
+  await checkOpponent(id, to);
   await sweepExpired(id); // 断る判定の前に、自分の期限切れの戦闘を締める
   const { data: open, error: oe } = await sb.from('isl_battles').select('id').eq('attacker', id).eq('done', false).limit(1);
   if (oe) throw oe; if ((open || []).length) fail('戦闘の途中です。先にその戦闘を終わらせよう');
@@ -319,7 +338,8 @@ Deno.serve(async (req) => {
     const b = await req.json();
     const act = String(b.act || '');
     if (act === 'join') {
-      const name = cleanName(b.name); if (!name) fail('島の名前を入れてください');
+      const checked = checkName(b.name); if (!checked.ok) fail(checked.reason!);
+      const name = b.name.trim();
       const secret = crypto.randomUUID() + crypto.randomUUID();
       const st = G.newState((Math.random() * 1e9) | 0, name);
       const { data, error } = await sb.from('isl_players').insert({ secret_hash: await sha(secret), name, st, power: G.total(st), shield_until: iso(Date.now() + G.NEW_SHIELD_MIN * 60e3) }).select('id,name,st,ver,trophies,shield_until').single();
@@ -327,11 +347,19 @@ Deno.serve(async (req) => {
       return J({ ...view(data as Row), secret });
     }
     if (act === 'ranking') {
-      const { data } = await sb.from('isl_players').select('id,name,trophies,power').order('power', { ascending: false }).order('trophies', { ascending: false }).limit(20);
+      const { data, error } = await sb.from('isl_players').select('id,name,trophies,power').order('power', { ascending: false }).order('trophies', { ascending: false }).limit(20);
+      if (error) throw error;
+      if (b.id || b.secret) {
+        const rid = String(b.id || '').toLowerCase(), sec = String(b.secret || '');
+        if (!UUID_RE.test(rid)) fail('ログイン情報がありません');
+        await authenticate(rid, sec);
+        return J({ list: hideBlocked(data || [], await blockedIds(rid)) });
+      }
+      // 古い画面向けの公開ランキング。ブロックの個人化には認証情報が必要。
       return J({ list: data || [] });
     }
-    const id = String(b.id || ''), secret = String(b.secret || '');
-    if (!/^[0-9a-f-]{36}$/.test(id)) fail('ログイン情報がありません');
+    const id = String(b.id || '').toLowerCase(), secret = String(b.secret || '');
+    if (!UUID_RE.test(id)) fail('ログイン情報がありません');
     if (act === 'delete_account') {
       const row = await load(id), hash = await sha(secret);
       const problem = deletionProblem(row, hash, b.confirm, Date.now());
@@ -342,6 +370,36 @@ Deno.serve(async (req) => {
       if (error) throw error;
       if (data !== 'ok') fail(DELETE_MESSAGES[data as keyof typeof DELETE_MESSAGES] || '島を削除できませんでした');
       return J({ ok: true });
+    }
+    if (act === 'report') {
+      await authenticate(id, secret);
+      const target = typeof b.target === 'string' ? b.target.toLowerCase() : b.target;
+      const note = b.note === undefined ? '' : b.note;
+      const problem = reportProblem(id, target, b.reason, note); if (problem) fail(problem);
+      await load(target);
+      const { error } = await sb.from('isl_reports').insert({ reporter:id, target, reason:b.reason, note:note.trim() });
+      if (error) { if (error.code === '23505') fail('この島は今日は通報済みです'); throw error; }
+      return J({ ok:true });
+    }
+    if (act === 'block' || act === 'unblock') {
+      await authenticate(id, secret);
+      const target = typeof b.target === 'string' ? b.target.toLowerCase() : b.target;
+      const problem = targetProblem(id, target); if (problem) fail(problem);
+      if (act === 'block') {
+        await load(target);
+        const { error } = await sb.from('isl_blocks').upsert({player:id,target},{onConflict:'player,target',ignoreDuplicates:true});
+        if (error) throw error;
+      } else {
+        const { error } = await sb.from('isl_blocks').delete().eq('player',id).eq('target',target);
+        if (error) throw error;
+      }
+      return J({ok:true});
+    }
+    if (act === 'blocks') {
+      await authenticate(id,secret);
+      const { data,error } = await sb.from('isl_blocks').select('target,created_at').eq('player',id).order('created_at',{ascending:false});
+      if (error) throw error;
+      return J({list:data||[]});
     }
     if (act === 'state') return J(await mine(id, secret, () => null));
     if (act === 'gather') return J(await mine(id, secret, (st, t, now) => {
@@ -403,7 +461,7 @@ Deno.serve(async (req) => {
     }
     if (act === 'redeem') return J(await redeem(id, secret, b.code));
     if (act === 'scout' || act === 'spy' || act === 'raid') return J(await attack(id, secret, String(b.to || ''), act));
-    if (act === 'targets') {
+    if (act === 'targets' || act === 'list') {
       if ((await load(id)).secret_hash !== await sha(secret)) fail('ログイン情報が違います');
       await sweepExpired(id);
       const me = await load(id);
@@ -411,7 +469,8 @@ Deno.serve(async (req) => {
       const { data } = await sb.from('isl_players').select('id,name,trophies,power,shield_until,last_seen').neq('id', id).order('last_seen', { ascending: false }).limit(200);
       const { data: hits } = await sb.from('isl_raids').select('attacker,created_at').eq('defender', id).gte('created_at', iso(now - 24 * 3600e3));
       const revenge = new Set((hits || []).map(h => h.attacker));
-      const list = (data || []).map(p => ({ id: p.id, name: p.name, trophies: p.trophies, power: p.power, shield: Math.max(0, Date.parse(p.shield_until) - now), revenge: revenge.has(p.id), scouted: (me.st.scout[p.id] || 0) > now }))
+      const blocked = await blockedIds(id);
+      const list = (data || []).filter(p=>!blocked.has(p.id)).map(p => ({ id: p.id, name: p.name, trophies: p.trophies, power: p.power, shield: Math.max(0, Date.parse(p.shield_until) - now), revenge: revenge.has(p.id), scouted: (me.st.scout[p.id] || 0) > now }))
         .sort((x, y) => (Number(y.revenge) - Number(x.revenge)) || (Number(x.shield > 0) - Number(y.shield > 0)) || Math.abs(x.power - myP) - Math.abs(y.power - myP)).slice(0, 15);
       return J({ list });
     }
