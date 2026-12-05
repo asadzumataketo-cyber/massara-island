@@ -12,7 +12,7 @@
 1. @capacitor/ios 8.0.0 に critical 脆弱性（GHSA-rvm3-566m-v7fv）。8.3.5 以上へ上げ、プラグイン4つの版も揃え、lockfile も更新して CI を通す。`npm audit --omit=dev` が critical 0 になること。
 2. 名前フィルター（names-ng.js, names.js）: 次が素通りしている — 死ね・殺す・糞・変態・ばか・ブス・ナチス・ヒトラー・hitler・nazi・sh1t・fvck・ѕhit（キリル文字）・xfuckx。NG語の拡充、NFKC 正規化、leet/似た字形の正規化を足す。逆に「おしねこ」「ひろしね」「かたわら」が弾かれる誤検知を直す（語の部分一致の扱いを見直し、必ずテストに入れる）。
 3. 新しいサーバー経路（delete_account, report, block, gacha, push_*, notifyPlayer）のテスト: 純関数に切り出せる所はテストを足す。Deno の型検査を CI に入れる。検証用 DB が無い間は、SQL の適用は「構文が通る」ことを Postgres のコンテナ（CI の services）で確かめる。
-4. 暫定値を独断で入れない: `TROOP_MAX=100` と `GACHA_FAVOR` は「案」として report に書き、既存の訓練の挙動を変えない形（ガチャ由来の兵だけに上限、など）にするか、お客様の確認待ちと明記する。
+4. `TROOP_MAX=100` はお客様が了承済み（2026-12-05）。そのままでよい。`GACHA_FAVOR`（隊長と好む兵の対応）は推測なので、「案」として report に書き、お客様の確認待ちと明記する。
 5. ios.yml: 外部 action を SHA 固定。testflight job は `ios-release` 環境の承認者必須が前提と README に書く。docs/handoff/ios-workflow.yml との二重管理をやめる（片方を消す）。
 6. Minor: 「この島とは対戦できません」の文言が相手にブロックを悟らせない言い方にする。report とブロックの追加数に上限を付ける。
 
