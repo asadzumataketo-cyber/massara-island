@@ -34,3 +34,10 @@ xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug -sdk 
 参考: https://capacitorjs.com/docs/v8/getting-started/environment-setup
 https://capacitorjs.com/docs/v8/apis/push-notifications
 https://developer.apple.com/help/app-store-connect/manage-builds/upload-builds/
+
+## 2026-12-05 統合検証の追記
+- GitHub Actions run 47484035827（C7 a0d7e58）：npm test 174件全合格、npm install、www生成、cap add ios、prepare:ios、cap sync ios、Xcodeの署名なしSimulatorビルドすべて成功（BUILD SUCCEEDED）。TestFlightは指定されていないためスキップ。
+- 初回CIのボットデータ互換性エラーはC5/C6/C7で修正済み。Claude担当のボット生成器・seed SQLは未変更。
+- .github/workflows/ios.ymlに正式に登録済み。実機・本番APNs・署名付きビルド・実DBは未検証。リリース時はC2/C8/C9/C10を別途取り込む。
+- 署名用のsecretsは必要な各stepだけに限定した。公開ブランチで秘密鍵をログ出力しない。ios-release環境の承認・ブランチ制限を運営者が設定すること。
+- 以前のCI未実施の記載はこの追記で更新する。

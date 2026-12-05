@@ -8,6 +8,8 @@ on:
         default: false
   push:
     branches: ['chatgpt/C7']
+    paths-ignore:
+      - 'docs/**'
 permissions:
   contents: read
 jobs:
@@ -21,12 +23,29 @@ jobs:
           node-version: '22'
       - run: xcodebuild -version
       - run: if [ -f package-lock.json ]; then npm ci; else npm install; fi
+      - name: Export lockfile if newly generated
+        if: always()
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          if(fs.existsSync('package-lock.json')){
+            const b=fs.readFileSync('package-lock.json').toString('base64');
+            for(let i=0;i<b.length;i+=4096)console.log('IOS_LOCK:'+i+':'+b.slice(i,i+4096));
+            console.log('IOS_LOCK_END:'+b.length);
+          }
+          NODE
       - run: npm test
       - run: npm run build:www
       - run: npx cap add ios --packagemanager SPM
       - run: npm run prepare:ios
       - run: npx cap sync ios
       - run: xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/legionis-sim" CODE_SIGNING_ALLOWED=NO build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: legionis-ios-simulator
+          path: ${{ runner.temp }}/legionis-sim/Build/Products/Debug-iphonesimulator/App.app
+          if-no-files-found: error
+
   testflight:
     if: github.event_name == 'workflow_dispatch' && inputs.upload == true
     needs: simulator
