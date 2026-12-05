@@ -5,8 +5,9 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import * as G from '../rules.js';
-import { snapshot, createBattle, canDeploy, run, summary, isOver, MAX_TICKS } from '../battle.js';
-import { makeBots, toSeedSql, toUnseedSql } from '../tools/bots.mjs';
+import { snapshot, createBattle, canDeploy, run, summary, isOver, MAX_TICKS, DEF_MAX } from '../battle.js';
+import { makeBots, toSeedSql, toUnseedSql, toUpdateSql } from '../tools/bots.mjs';
+import { ARMIES, rate } from '../tools/botbal.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const bots = makeBots();
@@ -117,14 +118,14 @@ test('ボットの印は migrate を通しても消えない', () => {
 
 test('強さに広い幅があり、トロフィーは強さとだいたい合う', () => {
   const ps = bots.map(b => b.power).sort((a, b) => a - b);
-  assert.ok(ps[0] < 80, '最弱 ' + ps[0]); assert.ok(ps[29] > 600, '最強 ' + ps[29]);
+  assert.ok(ps[0] >= 30 && ps[0] < 80, '最弱 ' + ps[0]); assert.ok(ps[29] >= 400 && ps[29] <= 900, '最強 ' + ps[29]);
   const tr = bots.map(b => b.trophies);
   assert.ok(Math.min(...tr) <= 50 && Math.max(...tr) >= 650 && Math.max(...tr) <= 900);
   // 順位の相関（強い島ほどトロフィーが多い）
   const rank = a => a.map(v => a.filter(x => x < v).length);
   const rp = rank(bots.map(b => b.power)), rt = rank(tr), n = 30;
   const rho = 1 - 6 * rp.reduce((a, r, i) => a + (r - rt[i]) ** 2, 0) / (n * (n * n - 1));
-  assert.ok(rho > 0.7 && rho < 0.99, '順位相関 ' + rho.toFixed(2)); // 合っているが、完全一致ではない（ぶれがある）
+  assert.ok(rho > 0.7 && rho < 1, '順位相関 ' + rho.toFixed(3)); // 合っているが、完全一致ではない（トロフィーにぶれがある）
   // 少数の強い島＋多数の中くらい
   assert.ok(tr.filter(t => t >= 650).length <= 7, '強い島が多すぎる');
   assert.ok(tr.filter(t => t >= 150 && t < 650).length >= 12, '中くらいの島が少ない');
@@ -139,7 +140,7 @@ test('建て方の癖・開拓・隊長・保護・last_seen にばらつきが�
   assert.ok(caps.includes(null), '隊長なしの島もある');
   const walls = s => bots.filter(b => b.style === s).map(b => G.count(b.st, 'wall') + G.count(b.st, 'tower'));
   const mean = a => a.reduce((x, y) => x + y, 0) / a.length;
-  assert.ok(mean(walls('mur')) > 2 * mean(walls('eco')), '守り重視は城壁とスペクラが多い');
+  assert.ok(mean(walls('mur')) > 1.5 * mean(walls('eco')), '守り重視は城壁とスペクラが多い');
   const troops = s => bots.filter(b => b.style === s).map(b => G.army(b.st));
   assert.ok(mean(troops('army')) > 1.5 * mean(troops('eco')), '兵重視は兵が多い');
   const prot = bots.filter(b => b.shieldMin > 0);
@@ -161,6 +162,16 @@ test('SQL：30行・誰もログインできない値・重複しない・st が
   assert.equal(js.length, 30);
   js.forEach((st, i) => assert.deepEqual(st, bots[i].st));
   assert.ok(!/\bupdate\b|\bdelete\b|\bdrop\b|\btruncate\b/i.test(sql));
+  // 更新用（本番に流す前提：ボットの印のある行だけ、st・power・ver だけを更新する。入れる・消すはしない）
+  const up = toUpdateSql(bots);
+  assert.equal(readFileSync(join(root, 'supabase/update_bots.sql'), 'utf8'), up, 'update_bots.sql が生成器の出力と違う');
+  const upd = up.split('\n').filter(l => /^update isl_players/i.test(l));
+  assert.equal(upd.length, 30);
+  for (const l of upd) { assert.match(l, /st @> '\{"bot": true\}'::jsonb/); assert.match(l, /ver = ver \+ 1/); assert.match(l, /where id = '/); }
+  const upCode = up.split('\n').filter(l => !l.startsWith('--')).join('\n').replace(/\$bot\$.*?\$bot\$/gs, '');
+  assert.ok(!/\binsert\b|\bdelete\b|\bdrop\b|\btruncate\b|isl_battles|isl_raids|shield_until|last_seen|trophies|secret_hash|battle_until/i.test(upCode));
+  const ujs = [...up.matchAll(/\$bot\$(.*?)\$bot\$::jsonb/gs)].map(m => JSON.parse(m[1]));
+  assert.equal(ujs.length, 30); ujs.forEach((st, i) => assert.deepEqual(st, bots[i].st));
   // 消す用
   assert.match(un, /delete from isl_battles/i); assert.match(un, /delete from isl_raids/i); assert.match(un, /delete from isl_players/i);
   assert.equal((un.match(/\{"bot": ?true\}/g) || []).length >= 3, true);
@@ -219,4 +230,56 @@ test('ボット島は時間が進んでも兵が増えない（本物の島は�
   const b = bots.find(x => G.count(x.st, 'barracks') && G.army(x.st) > 20), st = clone(b.st); delete st.bot;
   G.settle(st, G.genIsland(st.seed), st.last + T8, () => .99);
   assert.ok(G.army(st) > G.army(b.st), '対照が増えない');
+});
+
+// ---- 強さの階段（tools/botbal.mjs の戦闘シミュレーション。総合力の低い順に並べて見る） ----
+const FAST = { seeds: [11], anchors: [G.HOME, G.N * 13 + 2, G.N * 13 + 23] }; // 中心・西・東から攻める
+const ladder = [...bots].sort((a, b) => a.power - b.power).map(b => ({ b, ...Object.fromEntries(['starter', 'small', 'normal', 'big'].map(k => [k, rate(b, ARMIES[k], FAST)])) }));
+const mean = a => a.reduce((x, y) => x + y, 0) / a.length;
+
+test('階段：新規の島（兵3+隊長）は、弱い島には勝て、強い島には勝てない', () => {
+  const w = ladder.map(x => x.starter.win);
+  assert.ok(mean(w.slice(0, 6)) >= .8, '弱い6島の勝率 ' + mean(w.slice(0, 6)));
+  assert.ok(w.slice(0, 6).filter(v => v >= .99).length >= 3, '弱い島は確実に勝てる');
+  const beatable = w.filter(v => v >= .5).length;
+  assert.ok(beatable >= 6 && beatable <= 12, '新規が勝てる島の数 ' + beatable);
+  assert.ok(w.slice(15).every(v => v <= .2), '総合力の上位15島は新規では勝てない');
+  assert.ok(w.slice(5, 12).filter(v => v > 0 && v < 1).length >= 1, '勝ったり負けたりの島が途中にある');
+});
+
+test('階段：兵を10人に育てれば中くらいの島に勝て、普通の攻め（兵22+隊長）でも強い島は厳しい', () => {
+  const sm = ladder.map(x => x.small.win), nm = ladder.map(x => x.normal.win), bg = ladder.map(x => x.big.win);
+  assert.ok(mean(sm.slice(0, 9)) >= .9, '兵10で下位9島 ' + mean(sm.slice(0, 9)));
+  assert.ok(sm.slice(9, 20).some(v => v > 0 && v < 1), '兵10だと勝ったり負けたりの島が中ほどにある');
+  assert.ok(mean(sm.slice(20)) <= .3, '兵10で上位10島 ' + mean(sm.slice(20)));
+  assert.ok(nm.filter(v => v >= .99).length <= 18, '兵22でも確実に勝てる島が多すぎる ' + nm.filter(v => v >= .99).length);
+  assert.ok(mean(nm.slice(-5)) <= .3, '兵22で最強5島 ' + mean(nm.slice(-5)));
+  assert.ok(mean(nm.slice(0, 15)) >= .85, '兵22で下位15島 ' + mean(nm.slice(0, 15)));
+  assert.ok(mean(bg.slice(-3)) <= .7, '兵40でも最強3島は楽ではない ' + mean(bg.slice(-3)));
+  assert.ok(mean(bg.slice(0, 20)) >= .9, '兵40なら下位20島は勝てる ' + mean(bg.slice(0, 20)));
+});
+
+test('階段：総合力が高い島ほど壊しにくい（三分割で段になり、順位相関も強い）', () => {
+  for (const k of ['starter', 'small', 'normal']) {
+    const p = ladder.map(x => x[k].pct), t = [mean(p.slice(0, 10)), mean(p.slice(10, 20)), mean(p.slice(20))];
+    assert.ok(t[0] > t[1] && t[1] > t[2] && t[0] - t[2] >= 25, k + ' の段 ' + t.map(Math.round));
+  }
+  const rank = a => a.map(v => a.filter(x => x < v).length + (a.filter(x => x === v).length - 1) / 2);
+  const rp = rank(ladder.map(x => x.starter.pct)), rq = ladder.map((_, i) => i), n = 30;
+  const rho = 1 - 6 * rp.reduce((a, r, i) => a + (r - (n - 1 - rq[i])) ** 2, 0) / (n * (n * n - 1));
+  assert.ok(rho > .7, '総合力の低い順と壊しやすさの順位相関 ' + rho.toFixed(2));
+});
+
+test('階段：守備兵は DEF_MAX（30）までしか出ないので、強い島は兵の数でなく塔と城壁で固める', () => {
+  const top = ladder.slice(-8).map(x => x.b.st);
+  assert.ok(mean(top.map(st => G.count(st, 'tower'))) >= 6, '上位8島のスペクラ');
+  assert.ok(mean(top.map(st => G.count(st, 'wall'))) >= 10, '上位8島のムールス');
+  assert.ok(top.every(st => Math.min(30, G.army(st)) >= 20), '上位8島の守備兵');
+});
+
+test('守備兵は、兵の数（上限 DEF_MAX）どおりに全員が出てくる（小屋を建物でふさがない）', () => {
+  for (const bot of bots) {
+    const b = createBattle(snapshot(bot.st, G.genIsland(bot.st.seed)), 1, { troops: {} });
+    assert.equal(b.units.filter(u => u.side === 'def').length, Math.min(DEF_MAX, G.army(bot.st)), bot.name);
+  }
 });

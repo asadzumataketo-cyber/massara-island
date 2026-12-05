@@ -20,12 +20,19 @@ export const BOT_NAMES = [
 
 // 強さの帯：[名前, 島の数, sの範囲]。s=0 は始めたて、s=1 は数週間遊んだ島
 const BANDS = [['新米', 4, .0, .1], ['序盤', 6, .1, .3], ['中堅', 11, .3, .58], ['上位', 6, .58, .8], ['最強', 3, .8, 1]];
-// 癖ごとの設定。w は余った枠に建てる建物の重み、wall は城壁の数、tower はスペクラの最低数、army は兵の数の倍率
+// 守りの基準（強さ s の関数）。どの癖でも強い島ほど守りが固い。癖は兵・スペクラ・ムールスの配分を変えるだけ。
+// 守備兵は DEF_MAX（30）までしか出ないので、強い島は兵の数よりスペクラ（撃つ）とムールス（進路をふさぐ）で固める。
+const DEF = {
+  troops: s => 3 + 62 * s ** 1.8,                    // 兵（兵舎のある島だけ。30を超えた分は見かけの総合力にだけ効く）
+  tower: s => 10 * clamp((s - .25) / .6, 0, 1),     // スペクラ：s=.25 から増え始め、s=.85 で10
+  wall: s => 22 * clamp((s - .2) / .7, 0, 1)        // ムールス：s=.2 から増え始め、s=.9 で22
+};
+// 癖ごとの設定。w は余った枠に建てる建物の重み。army・tower・wall は守りの基準に掛ける倍率、wall0 は弱い島にもある城壁の数
 const STYLES = {
-  mur: { w: { tower: 4, store: 1.5, well: 1, lumber: 1, quarry: 2, house: 1, farm: .5, hideout: .5, barracks: 1, mine: .5, fulmen: .3 }, wall: s => 3 + 30 * s, tower: s => 1 + 6 * s, army: .6 },
-  eco: { w: { lumber: 4, quarry: 3, farm: 3, fisher: 2, store: 3, mine: 2, house: 2, well: 1, tower: .5, barracks: .5 }, wall: s => 4 * s, tower: () => 0, army: .35 },
-  army: { w: { barracks: 5, mine: 2, fulmen: 2, farm: 2.5, store: 1.5, lumber: 1.5, quarry: 1.5, tower: 1, house: 1.5 }, wall: s => 6 * s, tower: s => 2 * s, army: 1.3 },
-  mix: { w: { house: 1, lumber: 1, quarry: 1, farm: 1, fisher: 1, store: 1, well: 1, tower: 1, hideout: 1, mine: 1, barracks: 1, fulmen: 1 }, wall: s => 14 * s, tower: s => 3 * s, army: .8 }
+  mur: { w: { tower: 4, store: 1.5, well: 1, lumber: 1, quarry: 2, house: 1, farm: .5, hideout: .5, barracks: 1, mine: .5, fulmen: .3 }, army: .9, tower: 1.25, wall: 1.35, wall0: 2 },
+  eco: { w: { lumber: 4, quarry: 3, farm: 3, fisher: 2, store: 3, mine: 2, house: 2, well: 1, tower: .5, barracks: .5 }, army: .85, tower: .85, wall: .75, wall0: 0 },
+  army: { w: { barracks: 5, mine: 2, fulmen: 2, farm: 2.5, store: 1.5, lumber: 1.5, quarry: 1.5, tower: 1, house: 1.5 }, army: 1.3, tower: .9, wall: .75, wall0: 0 },
+  mix: { w: { house: 1, lumber: 1, quarry: 1, farm: 1, fisher: 1, store: 1, well: 1, tower: 1, hideout: 1, mine: 1, barracks: 1, fulmen: 1 }, army: 1, tower: 1, wall: 1, wall0: 1 }
 };
 const STYLE_POOL = [...Array(8).fill('mur'), ...Array(7).fill('eco'), ...Array(8).fill('army'), ...Array(7).fill('mix')];
 const CAP_POOL = [...Array(8).fill('jupiter'), ...Array(8).fill('neptune'), ...Array(7).fill('hayabusa'), ...Array(7).fill(null)];
@@ -37,7 +44,10 @@ function buildIsland({ R, name, seed, s, style, captain, wins }) {
   const ri = (a, b) => a + Math.floor(R() * (b - a + 1));
   const T = G.genIsland(seed), st = G.newState(seed, name), cfg = STYLES[style];
   st.last = BASE_MS;
-  const free = k => T[k] === 'grass' && G.isOpen(st, k) && !st.blds.some(b => b.k === k);
+  // 小屋のまわり（半径3.6タイル）は空けておく。battle.js の守備兵は建物を通れない探索で出てくるので、
+  // ふさぐと一部（小屋の4方向が全部ふさがると全員）が出てこない
+  const keep = new Set(); for (let k = 0; k < G.N * G.N; k++) if (Math.hypot(k % G.N - G.HOME % G.N, (k / G.N | 0) - (G.HOME / G.N | 0)) <= 3.6) keep.add(k);
+  const free = k => T[k] === 'grass' && G.isOpen(st, k) && !keep.has(k) && !st.blds.some(b => b.k === k);
   const freeTiles = () => { const r = []; for (let k = 0; k < G.N * G.N; k++) if (free(k)) r.push(k); return r; };
   const spread = style === 'mix' ? 4 : R() < .5 ? 1 : 3.5; // 小さいほど中心に固まる
 
@@ -78,14 +88,14 @@ function buildIsland({ R, name, seed, s, style, captain, wins }) {
   for (let i = 0; i < houses; i++) plan.push('house');
   for (let i = 0; i < farms; i++) plan.push(R() < .35 ? 'fisher' : 'farm');
   plan.push('lumber');
-  const towers = Math.round(cfg.tower(s) * (.7 + .6 * R()));
+  const towers = Math.round(DEF.tower(s) * cfg.tower * (.8 + .4 * R()));
   for (let i = 0; i < towers && plan.length < B + towers; i++) plan.push('tower');
   const allowed = Object.entries(cfg.w).filter(([t]) => !(G.BD[t].lv > targetLv));
   const total = allowed.reduce((a, [, w]) => a + w, 0);
   const pickType = () => { let x = R() * total; for (const [t, w] of allowed) if ((x -= w) < 0) return t; return allowed[0][0]; };
   while (plan.length < B + towers) plan.push(pickType());
   // 兵舎：兵重視は多め、ほかも中盤からは1軒（資源重視は半分の島だけ）
-  const wantB = targetLv < 1 ? 0 : style === 'army' ? 1 + Math.round(3 * s) : (style !== 'eco' || R() < .5) && s > .2 ? 1 : 0;
+  const wantB = targetLv < 1 ? 0 : style === 'army' ? 1 + Math.round(3 * s) : s > .2 ? 1 : 0;
   for (let i = plan.filter(t => t === 'barracks').length; i < wantB; i++) plan.splice(plan.length - 1 - ri(0, 2), 1, 'barracks');
   if (targetLv >= 2 && !plan.includes('store')) plan.splice(houses + farms + 1, 0, 'store');
   // 鉱山・兵舎・フルメンは開拓レベル1から。核（家・食料・木こり）のあとに回す
@@ -106,7 +116,7 @@ function buildIsland({ R, name, seed, s, style, captain, wins }) {
   while (st.lv < targetLv) expand();
 
   // 城壁：ところどころ連なるように、島の外寄りに置く
-  const nWall = Math.round(cfg.wall(s) * (.6 + .4 * R()));
+  const nWall = Math.round(cfg.wall0 * (s < .3 ? 1 : 0) + DEF.wall(s) * cfg.wall * (.8 + .4 * R()));
   let last = -1;
   for (let i = 0; i < nWall; i++) {
     const c = freeTiles().filter(k => G.dist(k) >= 3.5); if (!c.length) break;
@@ -124,7 +134,7 @@ function buildIsland({ R, name, seed, s, style, captain, wins }) {
   if (captain) G.firstGacha(st, () => (Object.keys(G.CAPTAINS).indexOf(captain) + .5) / 3);
   const barracks = st.blds.filter(b => b.t === 'barracks');
   if (barracks.length) {
-    const n = Math.max(1, Math.round(cfg.army * (4 + 95 * s ** 1.1) * (.7 + .6 * R())));
+    const n = clamp(Math.round(cfg.army * DEF.troops(s) * (.8 + .4 * R())), 1, 60); // 守備兵は30までしか出ないので、60を超える兵は見かけの総合力を上げるだけ
     const wt = ['mars', 'diana', 'inf'].map(() => .3 + R()), sum = wt[0] + wt[1] + wt[2];
     const split = { mars: Math.round(n * wt[0] / sum), diana: Math.round(n * wt[1] / sum) }; split.inf = Math.max(0, n - split.mars - split.diana);
     for (const u of Object.keys(split)) { for (let i = 0; i < split[u]; i++) { afford(G.TROOPS[u].cost); st.troops[u]++; } }
@@ -183,13 +193,31 @@ export function toSeedSql(bots) {
   });
   return [
     '-- ボット島30個（試しに遊ぶ版で攻め込む相手）。tools/bots.mjs が作る。直接は編集しない。',
-    '-- 固定の id と on conflict do nothing なので、何回流しても二重にならない。',
+    '-- 固定の id と on conflict do nothing なので、何回流しても二重にならない（すでにあるボットは変えない）。',
+    '-- すでに本番にいるボットを作り直した設計に更新するときは update_bots.sql を使う。',
     "-- secret_hash は 'bot:' で始まり、sha256 の16進（64字）にはなりえないので、誰もログインできない。",
     '-- st.bot = true がボットの印。消すときは unseed_bots.sql。',
     'begin;',
     'insert into isl_players (id, secret_hash, name, st, ver, trophies, power, shield_until, last_seen, created_at) values',
     rows.join(',\n'),
     'on conflict (id) do nothing;',
+    'commit;',
+    ''
+  ].join('\n');
+}
+// 本番に入っているボットの島を、いまの設計に作り替える更新用。流す前提で作るが、このツールは流さない。
+// 印（st に {"bot": true}）のある行だけを、st・power・ver だけ更新する。トロフィー・保護・最終ログイン・名前・パスワード代わりの値には触れない。
+// ver を +1 するので、ちょうど戦闘中などで同じ行を書いている処理は楽観ロックで弾かれて、やり直しになる。
+export function toUpdateSql(bots) {
+  const rows = bots.map(b => `update isl_players set st = jsonb_set($bot$${JSON.stringify(b.st)}$bot$::jsonb, '{last}', to_jsonb((extract(epoch from now()) * 1000)::bigint)), power = ${b.power}, ver = ver + 1 where id = ${q(b.id)} and st @> '{"bot": true}'::jsonb;`);
+  return [
+    '-- ボット島30個の強さを作り直した版に更新する。tools/bots.mjs が作る。直接は編集しない。本番に流すのは人がやる。',
+    '-- id が一致し、かつ st に {"bot": true} のある行だけを、st（島の中身）・power・ver だけ更新する（本物のプレイヤーには当たらない）。',
+    '-- トロフィー・保護（shield_until）・last_seen・name・secret_hash・戦闘中の印（battle_until）は変えない。',
+    '-- ボットは兵を育てないので、攻められて減った兵や素材・壊れた建物は、この更新で元に戻る。',
+    '-- 本番に無い id は何も起きない（先に seed_bots.sql を流す）。何回流しても同じ結果になる（ver だけ増える）。',
+    'begin;',
+    ...rows,
     'commit;',
     ''
   ].join('\n');
@@ -214,6 +242,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const bots = makeBots(seed);
   writeFileSync(join(dir, 'seed_bots.sql'), toSeedSql(bots));
   writeFileSync(join(dir, 'unseed_bots.sql'), toUnseedSql());
-  console.log('書き出しました：supabase/seed_bots.sql, supabase/unseed_bots.sql（種 ' + seed + '）');
+  writeFileSync(join(dir, 'update_bots.sql'), toUpdateSql(bots));
+  console.log('書き出しました：supabase/seed_bots.sql, unseed_bots.sql, update_bots.sql（種 ' + seed + '）');
   for (const b of [...bots].sort((a, c) => a.power - c.power)) console.log([b.name.padEnd(10), b.style.padEnd(4), 'lv' + b.st.lv, '総合力' + String(b.power).padStart(4), 'T' + String(b.trophies).padStart(4), '兵' + String(G.army(b.st)).padStart(3), b.st.captain || '-'].join(' '));
 }
