@@ -35,16 +35,16 @@ export const fxBudget = reduced => reduced ? { mul: .4, shake: 0 } : { mul: 1, s
 // ホームの最初のカメラの距離：島（半径 r）が横幅に収まるように。aspect は 幅/高さ、fov は縦の画角（game.js の size と同じ値を渡す）
 export function homeCam(aspect, r, fov = aspect < 1 ? 55 : 42) {
   const tv = Math.tan(fov / 2 * Math.PI / 180), th = tv * aspect;
-  const need = r * 1.05;
-  const dist = Math.max(need / th, need * .78 / tv);
+  // 横は島の幅の7割ほどが収まれば十分（縦持ちで全部入れると島が小さくなりすぎる）。縦は上の表示の分だけ余裕を見る
+  const dist = Math.max(r * .68 / th, r * 1.05 / tv);
   return { dist: Math.max(8, Math.min(46, dist)), fov };
 }
 
 // 放っておいた時のカメラのゆるい揺れ（ラジアン）。0から始まり、±0.045 をゆっくり行き来する
 export const sway = t => .045 * (1 - Math.exp(-t / 4)) * Math.sin(t * .157);
 
-// 前より増えた鍵（素材・アウルム）。初回（prev が無い）は何も返さない
-export function rises(prev, next) {
+// 前より min 以上増えた鍵（素材・アウルム）。初回（prev が無い）は何も返さない
+export function rises(prev, next, min = 1) {
   if (!prev) return [];
-  return Object.keys(next).filter(k => next[k] > (prev[k] ?? Infinity));
+  return Object.keys(next).filter(k => next[k] - (prev[k] ?? Infinity) >= min);
 }

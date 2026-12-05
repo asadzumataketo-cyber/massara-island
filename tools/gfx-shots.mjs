@@ -38,7 +38,7 @@ const view = row => {
   const st = row.st, now = Date.now();
   return { id: row.id, name: row.name, st: { ...st, army: G.army(st) }, now, rates: G.rates(st), cap: G.cap(st), ecap: G.ecap(st), total: G.total(st), homes: G.homes(st), def: G.defense(st), workers: G.workers(st), trophies: row.trophies, shield: 0, troops: st.troops, captain: st.captain, capRest: st.capRest, g0: st.g0 };
 };
-let battle = null;
+let battle = null, forceWin = false; // forceWin：勝ちの結果画面を撮るため、撮影の時だけ壊した割合を72%として返す
 function api(body) {
   const a = body.act;
   if (a === 'state' || a === 'gather') return view(me);
@@ -48,7 +48,7 @@ function api(body) {
     return { bid: '00000000-0000-4000-8000-000000000001', seed: 12345, snap, army, endsAt: Date.now() + 150e3 };
   }
   if (a === 'battle_end') {
-    const sum = B.summary(B.run(battle.snap, battle.seed, battle.army, body.cmds || []));
+    const sum = B.summary(B.run(battle.snap, battle.seed, battle.army, body.cmds || [])); if (forceWin) sum.pct = 72;
     const loot = sum.pct >= 50 ? { w: 120, s: 80, f: 40 } : { w: 30 };
     return { ...view(me), out: { pct: sum.pct, loot, burnt: sum.pct >= 50 ? '倉庫' : null, lost: sum.lost, trophies: { att: sum.pct >= 50 ? 24 : -8, def: 0 }, ext: sum.ext } };
   }
@@ -60,7 +60,8 @@ const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable
 const report = [];
 const log = (...a) => { const s = a.join(' '); console.log(s); report.push(s); };
 
-async function run(name, viewport) {
+async function run(name, viewport, win) {
+  forceWin = !!win;
   const ctx = await browser.newContext({ viewport, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
   const page = await ctx.newPage();
   const errs = [];
@@ -77,6 +78,11 @@ async function run(name, viewport) {
   const fps = () => page.evaluate(() => new Promise(res => { let n = 0; const t0 = performance.now(); const f = () => { n++; if (performance.now() - t0 < 2000) requestAnimationFrame(f); else res(Math.round(n / ((performance.now() - t0) / 1000))); }; requestAnimationFrame(f); }));
   const calls = () => page.evaluate(() => window.__r.info.render.calls);
   await shot('home');
+  // 素材がまとまって増えた時の光（木+30・アウルム+50）
+  me.st.r.w += 30; me.st.c += 50;
+  await page.evaluate(async () => { const g = await import('/game.js'); await g.call('state', {}, true); });
+  log(`[${name}] 素材が増えた欄が光る`, await page.evaluate(() => ['hrw', 'hrs'].map(id => id + ':' + document.getElementById(id).classList.contains('gain')).join(' ') + ' coin:' + document.getElementById('hC').parentNode.classList.contains('gain')));
+  await shot('gain');
   log(`[${name}] ホーム 描画回数`, await calls(), 'fps(参考・ソフト描画)', await fps());
 
   // 建物のカード：小屋（島の真ん中）をタップ
@@ -135,7 +141,7 @@ async function run(name, viewport) {
 
 let errTotal = 0;
 errTotal += await run('390x844', { width: 390, height: 844 });
-errTotal += await run('844x390', { width: 844, height: 390 });
+errTotal += await run('844x390', { width: 844, height: 390 }, true);
 await browser.close(); server.close();
 fs.writeFileSync(path.join(outDir, `${prefix}-log.txt`), report.join('\n') + '\n');
 process.exit(errTotal ? 1 : 0);

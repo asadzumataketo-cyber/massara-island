@@ -34,8 +34,12 @@ img{display:block;-webkit-user-drag:none}
 #c{position:fixed;inset:0;width:100%;height:100%;touch-action:none;display:block}
 
 /* ---------- 共通の部品（Board 10） ---------- */
-.btn{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:56px;padding:0 20px;border-radius:16px;border:2px solid var(--brass-hi);background:linear-gradient(180deg,#cf4d46,var(--cloth) 55%,var(--cloth-d));color:var(--cream);font:800 18px/1.2 var(--serif);letter-spacing:.06em;box-shadow:inset 0 0 0 2px rgba(80,10,10,.35),0 4px 0 #6d1f1f,0 10px 20px rgba(10,14,30,.35);transition:transform .12s cubic-bezier(.2,.9,.3,1.2)}
-.btn:active{transform:translateY(2px)}
+.btn{position:relative;overflow:hidden;display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:56px;padding:0 20px;border-radius:16px;border:2px solid var(--brass-hi);background:linear-gradient(180deg,#cf4d46,var(--cloth) 55%,var(--cloth-d));color:var(--cream);font:800 18px/1.2 var(--serif);letter-spacing:.06em;box-shadow:inset 0 0 0 2px rgba(80,10,10,.35),0 4px 0 #6d1f1f,0 10px 20px rgba(10,14,30,.35);transition:transform .16s cubic-bezier(.16,1,.3,1),box-shadow .16s cubic-bezier(.16,1,.3,1),filter .16s}
+/* 押せるボタンの上の端に、金具の照り返し（押せない時は出さない） */
+.btn:not(:disabled)::after{content:"";position:absolute;left:10%;right:10%;top:2px;height:38%;border-radius:12px 12px 40% 40%;background:linear-gradient(180deg,rgba(255,255,255,.22),transparent);pointer-events:none}
+.btn:active{transform:translateY(3px);filter:brightness(.94);box-shadow:inset 0 0 0 2px rgba(80,10,10,.35),0 1px 0 #6d1f1f,0 4px 10px rgba(10,14,30,.3);transition-duration:.06s}
+.btn.navy:active{box-shadow:inset 0 0 0 2px rgba(0,0,0,.25),0 1px 0 #0e1530,0 4px 10px rgba(10,14,30,.25)}
+.btn.cream:active{box-shadow:0 1px 0 var(--brass-d),0 3px 8px rgba(10,14,30,.2)}
 .btn.navy{background:linear-gradient(180deg,var(--navy2),var(--navy));box-shadow:inset 0 0 0 2px rgba(0,0,0,.25),0 4px 0 #0e1530,0 10px 20px rgba(10,14,30,.3)}
 .btn.cream{min-height:48px;background:linear-gradient(180deg,#fffaf0,var(--parch2));color:var(--navy);border-color:var(--brass);font-size:16px;box-shadow:0 3px 0 var(--brass-d),0 8px 16px rgba(10,14,30,.2)}
 .btn.sm{min-height:44px;font-size:15px;border-radius:12px;padding:0 14px}
@@ -104,13 +108,20 @@ img{display:block;-webkit-user-drag:none}
 button.cell{min-height:44px}
 @media (max-width:400px){.cell small{font-size:10px;letter-spacing:-.04em}.cell{gap:2px}.cell img{width:22px;height:22px}}
 button.cell:active{background:rgba(240,217,140,.16)}
+/* 素材が増えた：欄が金色に光り、数字が一度だけ跳ねる */
+.cell.gain,.coin.gain{animation:gainBg .9s cubic-bezier(.16,1,.3,1)}
+.cell.gain b,.coin.gain b{display:inline-block;animation:gainNum .7s cubic-bezier(.16,1,.3,1)}
+.cell.gain img,.coin.gain img{animation:gainIco .7s cubic-bezier(.16,1,.3,1)}
+@keyframes gainBg{0%{background:rgba(240,217,140,.42);box-shadow:0 0 0 1px rgba(240,217,140,.7)}100%{background:rgba(240,217,140,0);box-shadow:0 0 0 1px rgba(240,217,140,0)}}
+@keyframes gainNum{0%{color:var(--brass-hi);transform:scale(1.28)}60%{color:var(--brass-hi)}100%{transform:scale(1)}}
+@keyframes gainIco{30%{transform:translateY(-4px) rotate(-8deg)}100%{transform:none}}
 .cell.on b{color:#bfe3ff}
 .goal{display:flex;gap:8px;align-items:center;justify-self:center;max-width:100%;padding:4px 12px;border-radius:999px;background:rgba(251,241,220,.94);border:1px solid var(--brass);color:var(--ink);font-size:13px;box-shadow:0 3px 10px rgba(10,14,30,.2)}
 .goal b{color:var(--cloth-d);white-space:nowrap}
 .goal span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .nav{position:fixed;left:0;right:0;bottom:0;z-index:5;display:flex;justify-content:center;gap:4px;padding:10px var(--r) var(--bot) var(--l);background:linear-gradient(transparent,rgba(14,20,40,.55) 45%)}
-.nav button{flex:1;max-width:76px;aspect-ratio:166/200;border:0;background:none;padding:0;filter:drop-shadow(0 6px 8px rgba(10,14,30,.45));transition:transform .15s cubic-bezier(.2,.9,.3,1.2)}
-.nav button:active{transform:translateY(3px) scale(.97)}
+.nav button{flex:1;max-width:76px;aspect-ratio:166/200;border:0;background:none;padding:0;filter:drop-shadow(0 6px 8px rgba(10,14,30,.45));transition:transform .18s cubic-bezier(.16,1,.3,1),filter .18s}
+.nav button:active{transform:translateY(4px) scale(.95);filter:drop-shadow(0 2px 3px rgba(10,14,30,.45)) brightness(1.08);transition-duration:.06s}
 .nav img{width:100%;height:100%;object-fit:contain}
 
 /* ---------- 知らせ ---------- */
@@ -153,7 +164,9 @@ button.cell:active{background:rgba(240,217,140,.16)}
 
 /* ---------- 画面（全画面の板） ---------- */
 .scr{position:fixed;inset:0;z-index:15;display:flex;flex-direction:column;background:radial-gradient(140% 60% at 50% 0%,#33497d,var(--navy) 45%,var(--navy-d));padding:var(--top) var(--r) 0 var(--l);animation:scrIn .28s cubic-bezier(.2,.9,.3,1)}
-@keyframes scrIn{from{opacity:0;transform:translateY(10px)}}
+@keyframes scrIn{from{opacity:0}}
+.scr:not(.art) .scr-b{animation:panelIn .34s cubic-bezier(.16,1,.3,1)}
+@keyframes panelIn{from{transform:translateY(26px);opacity:.4}}
 .scr-h{position:relative;display:flex;align-items:center;justify-content:center;min-height:64px;padding:4px 52px;max-width:640px;width:100%;margin:0 auto}
 .scr-h .tm{position:absolute;top:0;left:50%;transform:translateX(-50%);width:26px;height:16px;color:var(--brass)}
 .scr-h .rib{padding-top:12px}
@@ -223,6 +236,10 @@ button.cell:active{background:rgba(240,217,140,.16)}
 /* 建設・図鑑の札（Board 04・09） */
 .tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 .tile{position:relative;display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 4px 8px;border-radius:14px;border:2px solid var(--brass);background:linear-gradient(180deg,#fffdf6,#f4e7c8);color:var(--ink);min-height:44px;box-shadow:0 3px 0 rgba(138,106,44,.4)}
+.tile,.isle,.troop,.seg button,.tabs button,.quit,.circ,.x{transition:transform .16s cubic-bezier(.16,1,.3,1),box-shadow .16s,filter .16s}
+.tile:not(:disabled):active,.isle:active,.seg button:active,.quit:active,.circ:active,.pcard .x:active{transform:translateY(2px) scale(.97);filter:brightness(.96);transition-duration:.06s}
+.tabs button:active{transform:scale(.96);transition-duration:.06s}
+.unit:not(:disabled):active{transform:translateY(-2px) scale(.95);transition-duration:.06s}
 .tile img{width:100%;max-width:92px;aspect-ratio:1;object-fit:contain}
 .tile b{font:800 13px/1.25 var(--serif);text-align:center;color:var(--navy)}
 .tile small{font-size:11px;line-height:1.3;text-align:center;color:var(--ink2)}
@@ -348,7 +365,7 @@ button.cell:active{background:rgba(240,217,140,.16)}
   .talk{margin:24px auto 0}
   .mnv img{max-height:none}
 }
-@media(prefers-reduced-motion:reduce){.pop{animation-duration:.01s}.scr,.pcard,.dlg>div,.tcard,.altar.go .rays{animation:none}#toast,.ev{transition:none}}
+@media(prefers-reduced-motion:reduce){.pop{animation-duration:.01s}.scr,.scr-b,.pcard,.dlg>div,.tcard,.altar.go .rays{animation:none}#toast,.ev{transition:none}.cell.gain b,.coin.gain b,.cell.gain img,.coin.gain img{animation:none}.btn,.nav button{transition:none}}
 /* ---------- 戦闘画面：設定画の名札（紺の板・真鍮の縁）と赤い布、積み石の色 ---------- */
 body.battle{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;overscroll-behavior:none;touch-action:none}
 body.battle .hud,body.battle .nav,body.battle .pcard,body.battle .ev,body.battle .scr,body.battle .pop,body.battle .placebar,body.battle .placetop,body.battle .legend{display:none!important}
@@ -405,13 +422,22 @@ body.battle .hud,body.battle .nav,body.battle .pcard,body.battle .ev,body.battle
 .res.err .res-t{background:radial-gradient(120% 120% at 50% 0%,#33507f,var(--navy) 70%)}
 .res.err .res-t .rib{font-size:28px}
 .res-list{display:grid;gap:6px;padding:14px 14px 4px}
-.res-list .kv{padding:6px 12px}
-.res-list .kv b{font-size:20px}
+.res-list .kv{padding:6px 12px;animation:rowIn .45s cubic-bezier(.16,1,.3,1) both;animation-delay:calc(.12s + var(--i,0) * .07s)}
+@keyframes rowIn{from{opacity:0;transform:translateX(-14px)}}
+.res-t{position:relative;overflow:hidden}
+.res-t .rib{position:relative;animation:stamp .55s cubic-bezier(.16,1,.3,1) both}
+@keyframes stamp{from{opacity:0;transform:scale(1.45);filter:blur(4px)}}
+/* 勝ち：題字の後ろで光の筋がゆっくり回る */
+.res:not(.lose):not(.err) .res-t::before{content:"";position:absolute;left:50%;top:60%;width:520px;height:520px;margin:-260px 0 0 -260px;background:repeating-conic-gradient(from 0deg,rgba(255,236,170,0) 0 9deg,rgba(255,236,170,.2) 9deg 14deg);-webkit-mask:radial-gradient(circle,#000 18%,transparent 62%);mask:radial-gradient(circle,#000 18%,transparent 62%);animation:spin 14s linear infinite;pointer-events:none}
+.res:not(.lose):not(.err) .res-t .rib{text-shadow:0 2px 0 rgba(0,0,0,.35),0 0 18px rgba(240,217,140,.55)}
+.res-list .kv b{font-size:20px;white-space:normal;text-align:right;line-height:1.25}
+.res-list .kv>span{flex:none;max-width:55%}
+.res-list .kv b.long{font-size:15px}
 .res-list .kv b.up{color:var(--ok)}.res-list .kv b.down{color:var(--bad)}
 .res-list .kv .sub{display:block;font-size:12px;font-weight:500;color:var(--ink2)}
 .res .note{margin:8px 14px 0;font-size:14px;color:var(--bad);font-weight:800;line-height:1.55}
 .res-b{display:grid;gap:8px;padding:12px 14px 0}
-@media(prefers-reduced-motion:reduce){.unit,.bt-bar u{transition:none}.say,.res,.bt-flash.on{animation:none}}
+@media(prefers-reduced-motion:reduce){.unit,.bt-bar u{transition:none}.say,.res,.bt-flash.on,.res-list .kv,.res-t .rib,.res-t::before{animation:none!important}}
 </style>
 </head>
 <body>

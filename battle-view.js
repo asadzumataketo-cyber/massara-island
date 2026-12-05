@@ -497,7 +497,7 @@ function run({ f, st, call, scene, cam, ctr, name, toast, unhook, done }) {
     const list = (o, f) => Object.entries(o || {}).filter(([, n]) => n > 0).map(f).join('・');
     const row = (img, k, v, cls = '', sub = '') => `<div class="kv"><img src="assets/ui/${img}.webp" alt=""><span>${esc(k)}${sub ? `<small class="sub">${esc(sub)}</small>` : ''}</span><b class="num ${cls}">${esc(v)}</b></div>`;
     rows.push(row('power', '壊した割合', pct + '%'));
-    if (out) rows.push(row('res-w', '奪った素材', list(out.loot, ([r, n]) => RES[r] + n) || 'なし'));
+    if (out) { const loot = list(out.loot, ([r, n]) => RES[r] + n) || 'なし'; rows.push(row('res-w', '奪った素材', loot, loot.length > 8 ? 'long' : '')); }
     const lostN = Object.values(lost || {}).reduce((a, n) => a + n, 0);
     rows.push(row('troop-mars', '失った兵', lostN + '人', '', (list(lost, ([u, n]) => uName(u) + n) || '') + (local.capDown ? (lostN ? '。' : '') + capName(capKey) + 'は倒れた（しばらく休む）' : '')));
     if (out) rows.push(row('shield', '燃え落ちた建物', out.burnt ? '1棟' : '0棟', '', out.burnt ? '「' + name + '」の' + out.burnt : ''));

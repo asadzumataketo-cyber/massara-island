@@ -1,6 +1,7 @@
 // 画面（Board 01〜10）。島の3Dとタップは game.js、決まりごとは screens.js。ここは描くことと、押された時の呼び出しだけ。
 import * as G from './rules.js';
 import * as S from './screens.js';
+import { rises } from './gfx.js';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -418,6 +419,9 @@ export function initUI(ctx) {
     if (id === 'sortie') { memo.targets = null; memo.hist = null; memo.sortieTab = 'list'; }
     show(id);
   });
+  // 素材・アウルムがまとまって増えた時だけ、その欄を光らせる（時間でじわじわ増える分は光らせない）
+  let hudPrev = null;
+  const gain = el => { el.classList.remove('gain'); void el.offsetWidth; el.classList.add('gain'); };
   function drawHud() {
     const v = V(); if (!v) return;
     const r = ctx.disp(), st = v.st, set = (id, t) => { const e = $(id); if (e.textContent !== t) e.textContent = t; };
@@ -428,6 +432,8 @@ export function initUI(ctx) {
       const t = RN[k] + ' ' + S.fmt(val) + '／上限' + S.fmt(cap), c = $('hr' + k); if (c.title !== t) { c.title = t; c.setAttribute('aria-label', t); }
       $('hr' + k).classList.toggle('full', val >= cap);
     }
+    const now = { c: st.c }; for (const k of RESK) now[k] = Math.floor(r[k]);
+    rises(hudPrev, now, 2).forEach(k => gain(k === 'c' ? $('hC').parentNode : $('hr' + k))); hudPrev = now;
     set('hP', S.fmt(v.total)); set('hT', S.fmt(v.trophies)); set('hA', S.fmt(S.armyTotal(v)));
     const sh = ctx.shieldLeft(); set('hS', sh > 0 ? S.fmtLeftShort(sh) : 'なし'); $('hSh').classList.toggle('on', sh > 0);
     const g = G.GOALS[st.g]; set('goal', g ? g[0] : '全部クリア！ 島を守りながら攻め込もう');

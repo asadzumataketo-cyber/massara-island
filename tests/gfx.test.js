@@ -69,3 +69,7 @@ test('増えた素材：前より増えた鍵だけを返す（初回は返さ�
   assert.deepEqual(rises(null, { w: 3, s: 1 }), []);
   assert.deepEqual(rises({ w: 3, s: 1, c: 10 }, { w: 5, s: 1, c: 9 }), ['w']);
 });
+
+test('増えた素材：min より少ない増え方（時間でじわじわ増える分）は数えない', () => {
+  assert.deepEqual(rises({ w: 3, s: 1 }, { w: 4, s: 6 }, 3), ['s']);
+});
