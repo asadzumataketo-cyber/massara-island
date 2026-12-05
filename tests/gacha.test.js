@@ -44,3 +44,5 @@ test('兵舎の訓練でも上限を超えず、既存の超過兵は削除し�
 test('旧形式のボット島生成器には余分な所有一覧を追加しない',()=>{
  const st=newState(1,'bot'); firstGacha(st,()=>0); assert.equal(Object.hasOwn(st,'caps'),false); migrate(st); assert.deepEqual(st.caps,['jupiter']);
 });
+
+test('ログイン不能の固定ボットは旧形式のまま読み込める',()=>{const st=newState(1,'bot');firstGacha(st,()=>0);st.bot=true;const before=JSON.stringify(st);migrate(st);assert.equal(JSON.stringify(st),before);});
