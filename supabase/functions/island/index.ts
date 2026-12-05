@@ -341,7 +341,7 @@ Deno.serve(async (req) => {
       const checked = checkName(b.name); if (!checked.ok) fail(checked.reason!);
       const name = b.name.trim();
       const secret = crypto.randomUUID() + crypto.randomUUID();
-      const st = G.newState((Math.random() * 1e9) | 0, name);
+      const st = G.migrate(G.newState((Math.random() * 1e9) | 0, name));
       const { data, error } = await sb.from('isl_players').insert({ secret_hash: await sha(secret), name, st, power: G.total(st), shield_until: iso(Date.now() + G.NEW_SHIELD_MIN * 60e3) }).select('id,name,st,ver,trophies,shield_until').single();
       if (error) throw error;
       return J({ ...view(data as Row), secret });

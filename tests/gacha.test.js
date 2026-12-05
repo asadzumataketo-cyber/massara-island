@@ -2,9 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { newState, migrate, firstGacha, gachaRoll, TROOP_MAX, COIN_MAX, GACHA_REFUND, GACHA_FAVOR, rng, army, settle, genIsland, HOME } from '../rules.js';
 const draws = (...values) => () => { assert.ok(values.length); return values.shift(); };
-function ready() { const st=newState(1,'島'); firstGacha(st,()=>0); st.c=1000; Object.assign(st.r,{w:50,s:50,i:50,f:50}); return st; }
+function ready() { const st=migrate(newState(1,'島')); firstGacha(st,()=>0); st.c=1000; Object.assign(st.r,{w:50,s:50,i:50,f:50}); return st; }
 test('初回は無料・旧データの所有隊長を移行',()=>{
- const st=newState(1,'島'); assert.throws(()=>gachaRoll(st,()=>0,'c')); assert.equal(st.c,0);
+ const st=migrate(newState(1,'島')); assert.throws(()=>gachaRoll(st,()=>0,'c')); assert.equal(st.c,0);
  firstGacha(st,()=>0); assert.deepEqual(st.caps,['jupiter']); assert.equal(st.troops.mars,3);
  delete st.caps; migrate(st); assert.deepEqual(st.caps,['jupiter']); migrate(st); assert.deepEqual(st.caps,['jupiter']);
 });
@@ -39,4 +39,8 @@ test('新隊長確率およそ10%、兵種は均等',()=>{
 test('兵舎の訓練でも上限を超えず、既存の超過兵は削除しない',()=>{
  const st=ready(); st.troops.mars=TROOP_MAX+1; st.blds.push({t:'barracks',k:HOME+1,train:'mars'});
  const now=st.last+60000; settle(st,genIsland(st.seed),now,()=>.99); assert.equal(st.troops.mars,TROOP_MAX+1);
+});
+
+test('旧形式のボット島生成器には余分な所有一覧を追加しない',()=>{
+ const st=newState(1,'bot'); firstGacha(st,()=>0); assert.equal(Object.hasOwn(st,'caps'),false); migrate(st); assert.deepEqual(st.caps,['jupiter']);
 });
