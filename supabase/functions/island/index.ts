@@ -3,6 +3,7 @@ import { createClient } from 'jsr:@supabase/supabase-js@2';
 import * as G from './rules.js';
 import * as B from './battle.js';
 import * as P from './promo.js';
+import { notifySettings, notificationText, pushConfig, normalizeToken, sendNotification } from './push.js';
 import { deletionProblem, DELETE_MESSAGES } from './account.js';
 import { checkName } from './names.js';
 import { UUID_RE, targetProblem, reportProblem, blockedTargets, hideBlocked } from './safety.js';
@@ -32,7 +33,7 @@ async function saveRow(row: Row, extra: Record<string, unknown> = {}) {
 function view(row: Row) {
   const st = row.st, now = Date.now();
   // 古い画面との互換のため、返す st にだけ army を足す（保存データには書かない）。新しい画面に入れ替わったら外す
-  return { id: row.id, name: row.name, st: { ...st, army: G.army(st) }, now, rates: G.rates(st), cap: G.cap(st), ecap: G.ecap(st), total: G.total(st), homes: G.homes(st), def: G.defense(st), workers: G.workers(st), trophies: row.trophies, shield: Math.max(0, Date.parse(row.shield_until) - now), troops: st.troops, captain: st.captain, caps: st.caps, capRest: st.capRest, g0: st.g0 };
+  return { id: row.id, name: row.name, st: { ...st, army: G.army(st) }, now, rates: G.rates(st), cap: G.cap(st), ecap: G.ecap(st), total: G.total(st), homes: G.homes(st), def: G.defense(st), workers: G.workers(st), trophies: row.trophies, shield: Math.max(0, Date.parse(row.shield_until) - now), troops: st.troops, captain: st.captain, caps: st.caps, notify: notifySettings(st.notify), capRest: st.capRest, g0: st.g0 };
 }
 // 自分の島を読み込み→時間を進める→処理→保存（競合したらやり直し）
 async function mine(id: string, secret: string, fn: (st: any, T: string[], now: number, row: Row) => unknown) {
@@ -72,6 +73,18 @@ async function blockedIds(id: string) {
 async function checkOpponent(id: string, to: string) {
   const problem = targetProblem(id,to); if (problem) fail(problem);
   if ((await blockedIds(id)).has(to.toLowerCase())) fail('この島とは対戦できません');
+}
+
+// 通知は戦闘の精算成功後にだけ試す。失敗を戦闘の失敗にしない。
+async function notifyPlayer(row: Row, kind: string, detail: Record<string, unknown> = {}) {
+  try {
+    const env = (key: string) => Deno.env.get(key);
+    if (!pushConfig(env) || !notificationText(kind, detail) || !notifySettings(row.st.notify)[kind as 'attacked'|'troops'|'shield']) return;
+    const { data,error } = await sb.from('isl_push').select('token,platform').eq('player',row.id).eq('platform','ios').limit(20);
+    if (error) throw error;
+    const result = await sendNotification({env,settings:row.st.notify,kind,detail,tokens:data||[]});
+    if (result.failed) console.warn('push delivery failed',result.failed);
+  } catch { console.warn('push delivery unavailable'); }
 }
 
 // 対戦：相手と自分の両方を更新
@@ -256,6 +269,7 @@ async function finishBattle(bt: BRow, cmds: unknown) {
         });
       }
       await sb.from('isl_raids').insert({ attacker: bt.attacker, defender: bt.defender, kind: 'battle', ok: sum.pct >= 50, detail: result });
+      await notifyPlayer(d, 'attacked', {name:a.name,pct:sum.pct});
       return result;
     }
     fail('混み合っています。もう一度どうぞ');
@@ -401,6 +415,28 @@ Deno.serve(async (req) => {
       if (error) throw error;
       return J({list:data||[]});
     }
+    if (act === 'push_register') {
+      await authenticate(id,secret);
+      const token=normalizeToken(b.token,b.platform);
+      if(!token) fail('通知用の端末情報が正しくありません');
+      const {error}=await sb.from('isl_push').upsert({player:id,token,platform:b.platform,created_at:iso(Date.now())},{onConflict:'token'});
+      if(error) throw error;
+      return J({ok:true});
+    }
+    if (act === 'push_unregister') {
+      await authenticate(id,secret);
+      const token=normalizeToken(b.token,b.platform);
+      if(!token) fail('通知用の端末情報が正しくありません');
+      const {error}=await sb.from('isl_push').delete().eq('player',id).eq('token',token);
+      if(error) throw error;
+      return J({ok:true});
+    }
+    if (act === 'notify_set') return J(await mine(id,secret,(st)=>{
+      const patch=b.notify;
+      if(!patch||typeof patch!=='object'||Array.isArray(patch)||!Object.keys(patch).length||Object.entries(patch).some(([k,v])=>!['attacked','troops','shield'].includes(k)||typeof v!=='boolean')) fail('通知設定が正しくありません');
+      st.notify=notifySettings({...notifySettings(st.notify),...patch});
+      return {notify:st.notify};
+    }));
     if (act === 'state') return J(await mine(id, secret, () => null));
     if (act === 'gather') return J(await mine(id, secret, (st, t, now) => {
       const ks: number[] = (Array.isArray(b.ks) ? b.ks : []).slice(0, 20).map(Number);
