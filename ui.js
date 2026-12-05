@@ -11,6 +11,11 @@ const RESK = ['w', 's', 'i', 'f', 'e'];
 const RN = { w: '木', s: '石', i: '鉄', f: '食料', e: 'エネルギー' };
 const capImg = k => 'cap-' + k, troopImg = k => 'troop-' + k;
 
+// 「げんさん」のように名前が「さん」で終わる時は、重ねて付けない
+const honor = n => n.endsWith('さん') ? n : n + ' さん';
+// 長い名前は「・」の後でだけ折り返す
+const breakName = n => String(n).split('・').map(p => p.replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';')).join('・<wbr>');
+
 export function initUI(ctx) {
   const nav = S.createNav();
   const scr = $('scr'), body = $('scrB'), foot = $('scrF');
@@ -154,8 +159,8 @@ export function initUI(ctx) {
       const c = S.captainCard(k);
       return {
         title: '召喚結果', back: false,
-        body: `<div class="cres"><div class="portrait">${img(capImg(k), c.n)}<b class="plq">${esc(c.n)}</b></div>
-          <dl><div><dt>名前</dt><dd>${esc(c.n)}</dd></div><div><dt>中の人</dt><dd>${esc(c.who)} さん</dd></div><div><dt>得意なこと</dt><dd>${esc(c.good)}</dd></div><div><dt>癖</dt><dd>${esc(c.quirk)}</dd></div></dl></div>
+        body: `<div class="cres"><div class="portrait">${img(capImg(k), c.n)}<b class="plq">${breakName(c.n)}</b></div>
+          <dl><div><dt>名前</dt><dd>${esc(c.n)}</dd></div><div><dt>中の人</dt><dd>${esc(honor(c.who))}</dd></div><div><dt>得意なこと</dt><dd>${esc(c.good)}</dd></div><div><dt>癖</dt><dd>${esc(c.quirk)}</dd></div></dl></div>
           <div class="follow">${img('troop-mars', '')}${img('troop-mars', '')}${img('troop-mars', '')}</div>
           <p class="follow-t">${esc(S.FOLLOWERS)}</p>`,
         foot: `<button class="btn navy" data-act="ok">OK</button>`,
@@ -297,7 +302,7 @@ export function initUI(ctx) {
         body: `${tabs('codexTab', [['all', 'すべて(' + cnt('all') + ')'], ['cap', '隊長'], ['troop', '兵'], ['bld', '建物']])}<p class="lead">見つけた隊長・兵・建物を確かめられます</p>
           <div class="tiles">${list.map(x => `<button class="tile${x.own ? '' : ' shadow'}" data-act="item" data-v="${x.kind}:${x.k}" aria-label="${x.own ? esc(x.n) : '未発見'}">
             <img src="${x.kind === 'bld' ? ctx.thumb(x.k) : A(x.kind === 'cap' ? capImg(x.k) : troopImg(x.k))}" alt="" ${x.kind === 'bld' ? `data-thumb="${x.k}"` : ''} style="${x.kind === 'cap' ? 'object-fit:cover;object-position:50% 8%;border-radius:10px' : ''}">
-            <span class="badge ${x.own ? 'gold' : 'info'}">${x.own ? '所持済み' : '未発見'}</span><b>${x.own ? esc(x.n) : '？？？'}</b></button>`).join('')}</div>`,
+            <span class="badge ${x.own ? 'gold' : 'info'}">${x.own ? '所持済み' : '未発見'}</span><b>${x.own ? breakName(x.n) : '？？？'}</b></button>`).join('')}</div>`,
         after: () => ctx.thumbsReady().then(() => body.querySelectorAll('[data-thumb]').forEach(i => { i.src = ctx.thumb(i.dataset.thumb); })),
         acts: { tab: tabAct, item: val => codexItem(val) }
       };
@@ -382,7 +387,7 @@ export function initUI(ctx) {
     const [kind, k] = val.split(':'), x = S.codexEntries(V()).find(o => o.k === k && o.kind === kind);
     if (!x.own) return ctx.toast('まだ見つけていません');
     let p = '', pic = '';
-    if (kind === 'cap') { const c = G.CAPTAINS[k]; p = `中の人：${c.who} さん\n得意：${c.good}\n癖：${c.quirk}`; pic = A(capImg(k)); }
+    if (kind === 'cap') { const c = G.CAPTAINS[k]; p = `中の人：${honor(c.who)}\n得意：${c.good}\n癖：${c.quirk}`; pic = A(capImg(k)); }
     else if (kind === 'troop') { const t = S.troopInfo(k); p = `${t.role}\n攻撃 ${t.dmg}・HP ${t.hp}・射程 ${(t.range / 100).toFixed(1)}\n1人の素材：${t.cost}（${t.mins}分で育つ）`; pic = A(troopImg(k)); }
     else { const d = G.BD[k]; p = d.d; pic = ctx.thumb(k); }
     ctx.dlg(x.n, p, [['閉じる']], `<img src="${pic}" alt="" style="width:100%;max-height:220px;object-fit:contain;margin:0 0 10px;border-radius:12px;background:radial-gradient(circle at 50% 35%,#dfeaf8,#b9cbe6)">`);

@@ -155,7 +155,8 @@ button.cell:active{background:rgba(240,217,140,.16)}
 @keyframes scrIn{from{opacity:0;transform:translateY(10px)}}
 .scr-h{position:relative;display:flex;align-items:center;justify-content:center;min-height:64px;padding:4px 52px;max-width:640px;width:100%;margin:0 auto}
 .scr-h .tm{position:absolute;top:0;left:50%;transform:translateX(-50%);width:26px;height:16px;color:var(--brass)}
-.scr-h .rib{padding-top:12px}
+.scr-h .rib{padding-top:12px;font-size:clamp(17px,5vw,22px);letter-spacing:.04em}
+.scr-h .rib .lau{width:24px}
 .circ{position:absolute;top:10px;width:44px;height:44px;border-radius:50%;border:2px solid var(--brass);background:rgba(20,29,56,.7);color:var(--cream);display:grid;place-items:center;padding:0}
 .circ.l{left:0}.circ.r{right:0}
 .circ .ico{width:22px;height:22px}
@@ -178,8 +179,8 @@ button.cell:active{background:rgba(240,217,140,.16)}
 .field{display:block;margin:0 0 6px;font-weight:800;color:var(--navy)}
 .inp{display:block;width:100%;height:52px;border-radius:12px;border:2px solid var(--brass);background:#fff;padding:0 14px;font:800 17px/1 inherit;font-family:inherit;color:var(--ink)}
 .inp::placeholder{color:#8b7d5e;font-weight:500}
-.isle-art{width:min(280px,78%);margin:14px auto 4px;aspect-ratio:4/3;border-radius:24px;overflow:hidden;border:2px solid var(--brass)}
-.isle-art img{width:100%;height:100%;object-fit:cover;object-position:50% 46%}
+.isle-art{width:min(280px,78%);margin:14px auto 4px;aspect-ratio:8/5;border-radius:24px;overflow:hidden;border:2px solid var(--brass)}
+.isle-art img{width:100%;height:100%;object-fit:cover;object-position:50% 42%} /* 絵に描き込まれた題字とボタンが写らない位置 */
 .code{display:flex;align-items:center;gap:6px;padding:10px 10px 10px 14px;border:2px solid var(--brass);border-radius:12px;background:#fff;font:800 14px/1.3 ui-monospace,Menlo,monospace;word-break:break-all;user-select:all;-webkit-user-select:all}
 .code span{flex:1}
 
@@ -210,7 +211,8 @@ button.cell:active{background:rgba(240,217,140,.16)}
 .cres{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:12px;align-items:start}
 .portrait{position:relative;border-radius:14px;overflow:hidden;border:2px solid var(--brass);background:radial-gradient(circle at 50% 30%,#5b79b8,var(--navy) 70%);box-shadow:inset 0 0 0 3px var(--navy)}
 .portrait img{width:100%;aspect-ratio:4/5;object-fit:cover;object-position:50% 10%}
-.portrait b{position:absolute;left:6px;right:6px;bottom:6px;padding:4px 6px;text-align:center;border-radius:8px;font:800 13px/1.25 var(--serif);color:var(--brass-hi)}
+.portrait b{position:absolute;left:6px;right:6px;bottom:6px;padding:4px 6px;text-align:center;border-radius:8px;font:800 13px/1.25 var(--serif);color:var(--brass-hi);word-break:keep-all}
+.tile b{word-break:keep-all}
 .cres dl{margin:0;display:grid;gap:6px}
 .cres dt{display:inline-block;padding:1px 10px;border-radius:6px;background:var(--navy);color:var(--brass-hi);font-size:12px;font-weight:800}
 .cres dd{margin:2px 0 0;font-size:14px;font-weight:800;line-height:1.45}
@@ -404,7 +406,9 @@ body.battle .hud,body.battle .nav,body.battle .pcard,body.battle .ev,body.battle
 .res.err .res-t .rib{font-size:28px}
 .res-list{display:grid;gap:6px;padding:14px 14px 4px}
 .res-list .kv{padding:6px 12px}
-.res-list .kv b{font-size:20px}
+.res-list .kv b{font-size:18px;white-space:normal;text-align:right;line-height:1.35;word-break:keep-all;overflow-wrap:anywhere}
+.res-list .kv>span{flex:none;max-width:55%}
+.res-list .kv img{flex:none}
 .res-list .kv b.up{color:var(--ok)}.res-list .kv b.down{color:var(--bad)}
 .res-list .kv .sub{display:block;font-size:12px;font-weight:500;color:var(--ink2)}
 .res .note{margin:8px 14px 0;font-size:14px;color:var(--bad);font-weight:800;line-height:1.55}
