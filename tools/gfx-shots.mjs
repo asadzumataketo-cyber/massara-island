@@ -48,6 +48,7 @@ async function run(name, viewport, win, reduced) {
   const fps = () => page.evaluate(() => new Promise(res => { let n = 0; const t0 = performance.now(); const f = () => { n++; if (performance.now() - t0 < 2000) requestAnimationFrame(f); else res(Math.round(n / ((performance.now() - t0) / 1000))); }; requestAnimationFrame(f); }));
   const calls = () => page.evaluate(() => window.__r.info.render.calls);
   await shot('home');
+  log(`[${name}] 雲が1.5秒で動いた距離`, await page.evaluate(async () => { const g = await import('/game.js'); const c = g.scene.children.find(o => o.isGroup && o.userData.update && o.children.length === 4).children[0], p = c.position.clone(); await new Promise(r => setTimeout(r, 1500)); return c.position.distanceTo(p).toFixed(3); }));
   // 素材がまとまって増えた時の光（木+30・アウルム+50）
   me.st.r.w += 30; me.st.c += 50;
   await page.evaluate(async () => { const g = await import('/game.js'); await g.call('state', {}, true); });

@@ -484,7 +484,7 @@ function run({ f, st, call, scene, cam, ctr, name, toast, unhook, done }) {
     const dt = Math.min(.1, lt ? (t - lt) / 1000 : 0); lt = t;
     if (party > 0) {
       party -= dt; partyAcc += dt;
-      if (partyAcc > .45) { partyAcc = 0; const x = R(4), z = R(3) + 1, y = 2.2 + Math.random() * 1.2; many(14, (i, m) => { const a = i / m * 6.28, e = Math.random() * 1.2; spawn(FX.spark, { x, y, z, vx: Math.cos(a) * (1.6 + e), vy: 1.2 + Math.random() * 1.6, vz: Math.sin(a) * (1.6 + e), life: .9 + Math.random() * .4, s: 1.4 }, i % 3 ? '#ffd96a' : '#fff6d8'); }); spawn(FX.boom, { x, y, z, life: .3, s: .5 }, '#ffe08a'); }
+      if (partyAcc > .6) { partyAcc = 0; const x = R(4), z = R(3) + 1, y = 2.2 + Math.random() * 1.2; many(10, (i, m) => { const a = i / m * 6.28, e = Math.random() * 1.2; spawn(FX.spark, { x, y, z, vx: Math.cos(a) * (1.6 + e), vy: 1.2 + Math.random() * 1.6, vz: Math.sin(a) * (1.6 + e), life: .9 + Math.random() * .4, s: 1.4 }, i % 3 ? '#ffd96a' : '#fff6d8'); }); spawn(FX.boom, { x, y, z, life: .3, s: .5 }, '#ffe08a'); }
     }
     tickAll(dt);
   }
@@ -506,7 +506,7 @@ function run({ f, st, call, scene, cam, ctr, name, toast, unhook, done }) {
     else if (local.ext && out && !out.ext) rows.push(row('res-e', '増援', 'なし', '', '締めた時にエネルギーが足りず、延長は無しで数えた'));
     $('btResList').innerHTML = rows.join('');
     rollNumbers($('btResList'));
-    if (kind === '勝ち' && party <= 0) party = budget.shake ? 3.2 : 1.2;
+    if (kind === '勝ち' && party <= 0) party = budget.shake ? 2.4 : 1.2; // 金の花火は4回ほど（粒は使い回しの器の中だけ）
     const note = $('btResNote');
     note.hidden = !!out; note.textContent = out ? '' : '戦闘の通信に失敗しました。電波を確かめて「再試行」を押してください。送れないまま時間がたつと、兵を置かなかった戦いとして締められます。';
     $('btRetry').hidden = !!out;

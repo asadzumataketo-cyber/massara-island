@@ -379,7 +379,7 @@ function loop(now) {
   const dt = Math.min(.1, (now - last) / 1000); last = now;
   const war = document.body.classList.contains('battle');   // 戦闘中は戦闘の物（層1）だけをカメラが見る
   if (!war && (screenOn || !V0)) return;                    // 全画面の板が出ている間は描かない（電池の節約）
-  const sec = now / 1000; clouds.userData.update(dt);
+  const sec = now / 1000; if (!reduced.matches) clouds.userData.update(dt); // 動きを減らす設定では雲も止める
   if (war) { ctr.update(); R3.render(scene, cam); return; }
   if (sea) sea.userData.update(reduced.matches ? 0 : sec);
   acc += dt; if (acc > 1) { acc = 0; ui.hud(); for (let k = 0; k < N * N; k++) refreshNode(k); }

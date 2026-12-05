@@ -428,7 +428,8 @@ body.battle .hud,body.battle .nav,body.battle .pcard,body.battle .ev,body.battle
 .res-t .rib{position:relative;animation:stamp .55s cubic-bezier(.16,1,.3,1) both}
 @keyframes stamp{from{opacity:0;transform:scale(1.45);filter:blur(4px)}}
 /* 勝ち：題字の後ろで光の筋がゆっくり回る */
-.res:not(.lose):not(.err) .res-t::before{content:"";position:absolute;left:50%;top:60%;width:520px;height:520px;margin:-260px 0 0 -260px;background:repeating-conic-gradient(from 0deg,rgba(255,236,170,0) 0 9deg,rgba(255,236,170,.2) 9deg 14deg);-webkit-mask:radial-gradient(circle,#000 18%,transparent 62%);mask:radial-gradient(circle,#000 18%,transparent 62%);animation:spin 14s linear infinite;pointer-events:none}
+.res:not(.lose):not(.err) .res-t::before{content:"";position:absolute;left:50%;top:60%;width:300px;height:300px;margin:-150px 0 0 -150px;will-change:transform;background:repeating-conic-gradient(from 0deg,rgba(255,236,170,0) 0 9deg,rgba(255,236,170,.2) 9deg 14deg);-webkit-mask:radial-gradient(circle,#000 18%,transparent 62%);mask:radial-gradient(circle,#000 18%,transparent 62%);animation:spin 24s linear infinite;pointer-events:none}
+@media (pointer:coarse){.res:not(.lose):not(.err) .res-t::before{animation:none;will-change:auto}} /* スマホでは回さず、止まった光の筋だけ */
 .res-list .kv b{font-size:20px;white-space:normal;text-align:right;line-height:1.25}
 .res-list .kv>span{flex:none;max-width:55%}
 .res-list .kv b.long{font-size:15px}
