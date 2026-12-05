@@ -6,6 +6,7 @@ import { L, cone, cyl, paintTiles as paintTerrain, bldModel, wallModel, setupLoo
 import { shoreField, homeCam, sway } from './gfx.js';
 import { openBattle } from './battle-view.js';
 import { initUI } from './ui.js';
+import { loadBuildings, glbBuilding, loadIsland } from './assets3d.js';
 const API = 'https://ybotqkapbsfkkrlibkyh.supabase.co/functions/v1/island';
 const KEY = 'sb_publishable_YSSWOpuQNVV9-xXUHf8-bw_LpA8jzws';
 const CRED = 'massara-cred-v1', SEEN = 'massara-seen-v1';
@@ -51,7 +52,8 @@ let sea = null; // 海は島の形（岸）に合わせて作る（apply）
 const tileM = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial({ color: 0xffffff }), N * N); tileM.receiveShadow = true; scene.add(tileM);
 const st = () => V0.st;
 const open = k => G.isOpen(st(), k);
-const paintTiles = () => paintTerrain(tileM, T, k => !open(k)); // 霧の外は暗く
+let terr = null; // Blender 製の地形（assets3d.js）。読めた島だけ。無ければ今の格子（tileM）で描く（タップの判定はどちらでも tileM）
+const paintTiles = () => terr ? terr.paint(k => !open(k)) : paintTerrain(tileM, T, k => !open(k)); // 霧の外は暗く
 const hash = i => { const x = Math.sin(i * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
 const rockG = new THREE.DodecahedronGeometry(.32, 0); rockG.userData.keep = 1;
 const nodeO = new Array(N * N).fill(null), nodeKey = new Array(N * N).fill('');
@@ -88,6 +90,8 @@ function bModel(b, blds = []) {
     if ((isWallAt(blds, b.k - N) || isWallAt(blds, b.k + N)) && !(isWallAt(blds, b.k - 1) || isWallAt(blds, b.k + 1))) m.rotation.y = Math.PI / 2;
     return m;
   }
+  const gm = glbBuilding(b.t); // Blender 製の glb がある建物はそれを使う（形と材質は共有）
+  if (gm) { const [x, z] = P(b.k); gm.position.set(x, 0, z); gm.rotation.y = (hash(b.k) * 4 | 0) * Math.PI / 2; gm.userData.k = b.k; return gm; }
   const g = bldModel(b);
   if (g.children.length <= 1) { const BX = (w, h, d, c, y) => { const x = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), L(c)); x.position.y = y + h / 2; x.castShadow = x.receiveShadow = true; g.add(x); }; BX(.6, .4, .6, '#a9a398', 0); BX(.42, .25, .42, '#c9a75c', .4); BX(.12, .3, .12, '#f0d98c', .65); }
   return bake(g); // 部品を1つの Mesh に（角の立った面と接地の陰り）
@@ -95,6 +99,7 @@ function bModel(b, blds = []) {
 const drop = o => { if (o.userData.shared) return; o.traverse(m => { if (m.isMesh) { m.geometry.dispose(); if (!m.material.userData.keep) m.material.dispose(); } }); };
 const bO = []; let bKey = '';
 function refreshB() { const key = JSON.stringify(st().blds); if (key === bKey) return; bKey = key; bO.forEach(o => { scene.remove(o); drop(o); }); bO.length = 0; st().blds.forEach(b => { const o = bModel(b, st().blds); bO.push(o); scene.add(o); }); }
+loadBuildings().then(ok => { if (ok && V0) { bKey = ''; refreshB(); } }); // glb が届いたら建物だけ描き直す（届かなければ今の模型のまま）
 const fogRing = new THREE.Mesh(new THREE.RingGeometry(1, 1.06, 64), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: .55 })); fogRing.rotation.x = -Math.PI / 2; fogRing.position.y = .04; scene.add(fogRing);
 
 /* ---------- 村人と兵 ---------- */
@@ -154,10 +159,17 @@ function apply(j) {
   const prevLv = V0 ? V0.st.lv : -1;
   if (S.islandSwitched(V0, j)) { // データ連携で別の島になった：地形と資源の模型を作り直す
     T = null; first = true;
+    if (terr) { scene.remove(terr.mesh); terr.drop(); terr = null; tileM.visible = true; }
     for (let k = 0; k < N * N; k++) { if (nodeO[k]) { scene.remove(nodeO[k]); nodeO[k].geometry.dispose(); nodeO[k] = null; } nodeKey[k] = ''; }
   }
   V0 = j; recvAt = Date.now();
-  if (!T) { T = G.genIsland(j.st.seed); if (sea) { scene.remove(sea); sea.userData.drop(); } sea = makeSea(shoreField(T, N)); scene.add(sea); }
+  if (!T) {
+    T = G.genIsland(j.st.seed); if (sea) { scene.remove(sea); sea.userData.drop(); } sea = makeSea(shoreField(T, N)); scene.add(sea);
+    const TT = T; loadIsland(j.st.seed, TT).then(r => { // この島の地形の glb があれば差し替える（別の島に変わっていたら捨てる）
+      if (!r) return; if (T !== TT || terr) { r.drop(); return; }
+      terr = r; scene.add(r.mesh); tileM.visible = false; paintTiles();
+    });
+  }
   if (first) frameIsland(j.st.lv);
   if (first || prevLv !== j.st.lv) { paintTiles(); fogRing.scale.setScalar(G.LV[j.st.lv].r); fogRing.visible = j.st.lv < G.LV.length - 1; }
   refreshB();
