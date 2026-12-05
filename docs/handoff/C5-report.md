@@ -14,3 +14,5 @@ API: POST {act:'gacha',id,secret,pay:'c'|'mat'}。返却は通常view + out:{kin
 
 ## 統合CIで見つかった互換性修正
 初回C7 GitHub Actions（run 47483519079）は172件中171件成功。失敗は既存seed_bots.sqlと生成結果の不一致（caps追加）のみ。保護されたtools/bots.mjs、supabase/seed_bots.sqlを編集せず、newStateは従来の形、firstGachaは既にcapsが存在する場合に更新、サーバーjoinはmigrate(newState(...))で実プレイヤーを新形式にする。既存ロードは既にmigrate済み。旧生成器に影響しない回帰テストを追加。再実行結果はC7で確認する。
+
+2回目の統合CI（47483689761）は173件中172件成功。生成済みボットのmigrate前後の一致のみ失敗。st.bot===trueの旧形式は所有一覧を追加せず、そのまま維持する。実プレイヤーのmigrateは従来どおり。ボット固定データの回帰テストを追加。
