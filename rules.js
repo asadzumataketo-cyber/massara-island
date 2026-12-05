@@ -117,8 +117,11 @@ export function migrate(st) {
   if (!st.troops) st.troops = { mars: 0, diana: 0, inf: 0 };
   if ('army' in st) { st.troops.mars += st.army || 0; delete st.army; }
   if (st.captain === undefined) st.captain = null;
-  const owned = Array.isArray(st.caps) ? st.caps : [];
-  st.caps = [...new Set([...owned, st.captain].filter(k => Object.hasOwn(CAPTAINS, k)))];
+  // ボットはログインできない固定の旧形式。生成済みのデータを変えない。
+  if (st.bot !== true || Array.isArray(st.caps)) {
+    const owned = Array.isArray(st.caps) ? st.caps : [];
+    st.caps = [...new Set([...owned, st.captain].filter(k => Object.hasOwn(CAPTAINS, k)))];
+  }
   if (st.capRest === undefined) st.capRest = 0;
   if (st.g0 === undefined) st.g0 = 0;
   if (st.r.e === undefined) st.r.e = E0;
