@@ -323,7 +323,7 @@ function tap(e) {
   ui.card.hide();
   const res = ty === 'forest' ? 'w' : ty === 'rock' ? 's' : ty === 'ore' ? 'i' : null;
   if (res) {
-    if (fx()) return; // 固定の絵では木・岩・鉱石の模型を描かないので、見えない所で採取しない
+    if (fx()) return toast('ここの木や岩は、いまは ひろえません'); // 固定の絵では木・岩・鉱石の模型を描かないので、見えない所で採取しない
     const a = amtNow(k); if (a <= 0) return toast(ty === 'forest' ? '苗木が育つのを待とう' : '掘りつくした。しばらく待とう');
     if (disp()[res] >= V0.cap) return floatText(k, '倉庫がいっぱい', 1);
     // 先に見た目だけ反映して、まとめてサーバーへ
