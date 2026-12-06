@@ -35,8 +35,8 @@ const blds0 = JSON.parse(JSON.stringify(me.st.blds));
 // 目標の絵の建物の位置をマスに直した並べ方（絵の草地＝マスクの中だけ）
 const DEMO = [{ t: 'hut', k: 351 }, { t: 'barracks', k: 247 }, { t: 'tower', k: 219 }, { t: 'house', k: 402 }, { t: 'house', k: 405 }, { t: 'store', k: 327 }, { t: 'well', k: 353 }, { t: 'lumber', k: 355 }, { t: 'house', k: 373 }, { t: 'farm', k: 401 }, { t: 'fulmen', k: 276 }, { t: 'wall', k: 249 }];
 
-async function open(viewport, q) {
-  const ctx = await browser.newContext({ viewport, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+async function open(viewport, q, reduced) {
+  const ctx = await browser.newContext({ viewport, deviceScaleFactor: 2, isMobile: true, hasTouch: true, reducedMotion: reduced ? 'reduce' : 'no-preference' });
   const page = await ctx.newPage(), errs = [];
   page.on('pageerror', e => errs.push(String(e)));
   page.on('console', m => { if (m.type() === 'error') errs.push(m.text()); });
@@ -132,6 +132,26 @@ me.st.blds = JSON.parse(JSON.stringify(DEMO));
   await page.addInitScript(() => { localStorage.setItem('massara-cred-v1', JSON.stringify({ id: 'b07b07b0-0000-4000-8000-0000000000aa', secret: 'x' })); });
   await page.goto(base); await page.waitForTimeout(3000);
   check('背景が読めない時は #fx を外して3Dに戻る', await page.evaluate(() => !document.getElementById('fx'))); await ctx.close();
+}
+// 8) 景色の動き：水のきらめき・雲の影・カモメ・旗が動く。動きを減らす設定では止まる。fps（参考・ソフト描画）
+const frameDiff = page => page.evaluate(async () => {
+  const c = document.getElementById('fx'), x = c.getContext('2d'), grab = () => x.getImageData(0, 0, c.width, c.height).data;
+  const a = grab(); await new Promise(r => setTimeout(r, 700)); const b = grab(); let n = 0;
+  for (let i = 0; i < a.length; i += 16) if (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]) > 30) n++;
+  return n;
+});
+const fps = page => page.evaluate(() => new Promise(res => { let n = 0; const t0 = performance.now(); const f = () => { n++; if (performance.now() - t0 < 2000) requestAnimationFrame(f); else res(Math.round(n / ((performance.now() - t0) / 1000))); }; requestAnimationFrame(f); }));
+{
+  const { ctx, page, errs, shot } = await open({ width: 390, height: 844 }, '');
+  const d = await frameDiff(page); check('景色が動く（0.7秒で画面の点が変わる）', d > 50, `（変わった点 ${d}）`);
+  log('[情報] 固定ホームの fps（参考・ソフト描画）', await fps(page));
+  await shot('motion-a'); await page.waitForTimeout(1500); await shot('motion-b');
+  check('景色の動き：画面のエラーなし', errs.length === 0, errs.slice(0, 3).join(' / ')); await ctx.close();
+}
+{
+  const { ctx, page, errs } = await open({ width: 390, height: 844 }, '', true);
+  const d = await frameDiff(page); check('動きを減らす設定では景色が止まる', d === 0, `（変わった点 ${d}）`);
+  check('動きを減らす設定：画面のエラーなし', errs.length === 0, errs.slice(0, 3).join(' / ')); await ctx.close();
 }
 // 7) 建物の絵が1枚でも読めない時も3Dに戻る（建物が消えたままタップだけ効く状態にしない）
 {
