@@ -11,7 +11,7 @@ import { N, C0 } from './rules.js';
 export const FIX = {
   bg: 'assets/base/island_empty.jpg', iw: 941, ih: 1672,
   ox: 470, oy: 740, tw: 116, th: 96, cols: 13, rows: 13,
-  spr: 1.3, foot: .42,
+  spr: 1.6, foot: .42,
   mask: [
     '....####.....',
     '...######....',

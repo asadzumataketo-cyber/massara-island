@@ -7,6 +7,8 @@ import { shoreField, homeCam, sway } from './gfx.js';
 import { openBattle } from './battle-view.js';
 import { initUI } from './ui.js';
 import { loadBuildings, glbBuilding, loadKit, buildIsland } from './assets3d.js';
+import { fixedOn, placeCheck } from './fixed.js';
+import { createFixedView } from './fixed-view.js';
 const API = 'https://ybotqkapbsfkkrlibkyh.supabase.co/functions/v1/island';
 const KEY = 'sb_publishable_YSSWOpuQNVV9-xXUHf8-bw_LpA8jzws';
 const CRED = 'massara-cred-v1', SEEN = 'massara-seen-v1';
@@ -101,6 +103,11 @@ const drop = o => { if (o.userData.shared) return; o.traverse(m => { if (m.isMes
 const bO = []; let bKey = '';
 function refreshB() { const key = JSON.stringify(st().blds); if (key === bKey) return; bKey = key; bO.forEach(o => { scene.remove(o); drop(o); }); bO.length = 0; st().blds.forEach(b => { const o = bModel(b, st().blds); bO.push(o); scene.add(o); }); if (terr) terr.setRoads(st().blds); }
 const fogRing = new THREE.Mesh(new THREE.RingGeometry(1, 1.06, 64), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: .55 })); fogRing.rotation.x = -Math.PI / 2; fogRing.position.y = .04; scene.add(fogRing);
+
+// 固定の絵のホーム画面（?view=fixed、&grid=1 で較正用の格子）。背景の絵が読めたら（ok）こちらで描き、読めなければ今の3Dのまま
+const FX = fixedOn(location.search) ? createFixedView({ tap: e => tap(e), debug: new URLSearchParams(location.search).get('grid') === '1' }) : null;
+const fx = () => FX && FX.ok ? FX : null;
+if (FX) FX.ready.then(ok => { if (!ok) { console.warn('島の絵を読めませんでした（今の3Dのまま）'); FX.dispose(); } });
 
 /* ---------- 村人と兵 ---------- */
 const VM = []; const bodyC = ['#e8574a', '#3f7fd0', '#f2b632', '#6cbf5a', '#a35fc9', '#f08bb0'];
@@ -201,7 +208,7 @@ function showLogs() {
   try { localStorage.setItem(SEEN, String(Math.max(seen, last))); } catch (e) { }
 }
 const v3 = new THREE.Vector3();
-function floatText(k, txt, bad) { const [x, z] = P(k); v3.set(x, .8, z).project(cam); const el = document.createElement('div'); el.className = 'pop'; el.textContent = txt; if (bad) el.style.color = '#ffd0c8'; el.style.left = ((v3.x + 1) / 2 * innerWidth - 30) + 'px'; el.style.top = ((1 - v3.y) / 2 * innerHeight - 10) + 'px'; document.body.appendChild(el); setTimeout(() => el.remove(), 1000); }
+function floatText(k, txt, bad) { const [x, z] = P(k); v3.set(x, .8, z).project(cam); const q = fx() ? fx().screenOf(k) : { x: (v3.x + 1) / 2 * innerWidth, y: (1 - v3.y) / 2 * innerHeight }; const el = document.createElement('div'); el.className = 'pop'; el.textContent = txt; if (bad) el.style.color = '#ffd0c8'; el.style.left = (q.x - 30) + 'px'; el.style.top = (q.y - 10) + 'px'; document.body.appendChild(el); setTimeout(() => el.remove(), 1000); }
 // 確認の小窓（Board 10）。btns：[[文字, 押した時の関数]]。2つ以上なら最後が主のボタン。関数が false を返すと閉じない
 const escH = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 function dlg(t, p, btns, extraHTML = '') {
@@ -235,9 +242,10 @@ function startPlace(kind) {
 }
 function aimPlace(k) {
   if (!place) return;
-  const r = S.canPlace(st(), T, k, place.kind, Date.now());
+  const r0 = S.canPlace(st(), T, k, place.kind, Date.now()), r = fx() ? placeCheck(r0, k) : r0; // 固定の絵では草地のマスだけ
   place.k = k; place.ok = r.ok;
   dropGhost();
+  if (fx()) { $('pbGo').disabled = !r.ok; $('pbHint').textContent = r.ok ? 'ここに置けます' : r.why; return; } // 置く場所と建物の絵は fixed-view が描く
   place.ghost = ghostOf(place.kind, k); scene.add(place.ghost);
   const [x, z] = P(k); mark.position.set(x, G.isLand(T[k]) ? .02 : -.38, z); mark.visible = true; markM.color.set(r.ok ? 0x43c463 : 0xe2574c).convertSRGBToLinear();
   $('pbGo').disabled = !r.ok; $('pbHint').textContent = r.ok ? 'ここに置けます' : r.why;
@@ -293,6 +301,7 @@ const ray = new THREE.Raycaster(), mv = new THREE.Vector2(); let down = null;
 cv.addEventListener('pointerdown', e => { down = { x: e.clientX, y: e.clientY }; });
 cv.addEventListener('pointerup', e => { if (!down) return; const d = Math.hypot(e.clientX - down.x, e.clientY - down.y); down = null; if (d < 9) tap(e); });
 function pickK(e) {
+  if (fx()) return fx().pick(e.clientX, e.clientY);
   const r = cv.getBoundingClientRect(); mv.set((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1); ray.setFromCamera(mv, cam);
   const h = ray.intersectObjects([tileM, ...bO, ...nodeO.filter(Boolean)], true)[0]; if (!h) return -1;
   if (h.object === tileM) return h.instanceId; let o = h.object; while (o && o.userData.k == null) o = o.parent; return o ? o.userData.k : -1;
@@ -404,6 +413,7 @@ function loop(now) {
   if (war) { ctr.update(); R3.render(scene, cam); return; }
   if (sea) sea.userData.update(reduced.matches ? 0 : sec);
   acc += dt; if (acc > 1) { acc = 0; ui.hud(); for (let k = 0; k < N * N; k++) refreshNode(k); }
+  if (fx()) { fx().draw(st().blds, place, now); return; } // 固定の絵：3D は描かない
   peopleUpdate(dt); drift(dt);
   if (place && place.ghost) place.ghost.position.y = .05 + Math.sin(now / 200) * .04;
   ctr.update(); R3.render(scene, cam);
