@@ -1,0 +1,80 @@
+// 固定の絵のホーム画面（?view=fixed）の決まりごと：旗・格子と絵の対応・建てられるマス・描く順・画面への収め方
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import * as F from '../fixed.js';
+import { N, HOME, BD } from '../rules.js';
+import { existsSync } from 'node:fs';
+
+test('旗：?view=fixed の時だけ有効（既定は今の3D）', () => {
+  assert.equal(F.fixedOn('?view=fixed'), true);
+  assert.equal(F.fixedOn('?a=1&view=fixed'), true);
+  assert.equal(F.fixedOn(''), false);
+  assert.equal(F.fixedOn('?view=3d'), false);
+});
+
+test('格子：島の真ん中（HOME）のマスの中心が原点に来る', () => {
+  assert.deepEqual(F.toPic(HOME), { x: F.FIX.ox, y: F.FIX.oy });
+});
+
+test('格子：X が1増えると右下、Z が1増えると左下へ半マスずつ', () => {
+  const a = F.toPic(HOME), x = F.toPic(HOME + 1), z = F.toPic(HOME + N);
+  assert.deepEqual([x.x - a.x, x.y - a.y], [F.FIX.tw / 2, F.FIX.th / 2]);
+  assert.deepEqual([z.x - a.x, z.y - a.y], [-F.FIX.tw / 2, F.FIX.th / 2]);
+});
+
+test('絵の上の点から、そのマスの k に戻せる（中心も、ひし形の端の近くも）', () => {
+  for (const k of [HOME, HOME + 1, HOME - N, HOME + 2 * N - 3]) {
+    const p = F.toPic(k);
+    assert.equal(F.fromPic(p.x, p.y), k);
+    assert.equal(F.fromPic(p.x + F.FIX.tw * .45, p.y), k);  // 右の角の手前
+    assert.equal(F.fromPic(p.x, p.y - F.FIX.th * .45), k);  // 上の角の手前
+  }
+  const p = F.toPic(HOME);
+  assert.notEqual(F.fromPic(p.x + F.FIX.tw * .55, p.y), HOME); // 右の角の先は隣のマス
+});
+
+test('格子の外（絵の端の外）は -1', () => {
+  assert.equal(F.fromPic(-5000, -5000), -1);
+  assert.equal(F.fromPic(F.FIX.ox, F.FIX.oy - F.FIX.th * (F.FIX.rows + 2)), -1);
+});
+
+test('マスク：行数×列数の文字で、建てられるのは # のマスだけ。格子の外は建てられない', () => {
+  assert.equal(F.FIX.mask.length, F.FIX.rows);
+  F.FIX.mask.forEach(s => assert.equal(s.length, F.FIX.cols));
+  assert.equal(F.buildable(HOME), true); // 島の真ん中は草地
+  const c0 = Math.round((N - 1) / 2) - (F.FIX.cols >> 1), r0 = Math.round((N - 1) / 2) - (F.FIX.rows >> 1);
+  assert.equal(F.buildable(r0 * N + c0), F.FIX.mask[0][0] === '#');
+  assert.equal(F.buildable(0), false);       // 格子の外
+  assert.equal(F.buildable(N * N - 1), false);
+});
+
+test('置けるかの判定：ルールで置けても、マスクの外なら置けない。理由も返す', () => {
+  const ok = { ok: true, why: '' };
+  assert.deepEqual(F.placeCheck(ok, HOME), ok);
+  const out = F.placeCheck(ok, 0);
+  assert.equal(out.ok, false); assert.ok(out.why.length > 0);
+  const no = { ok: false, why: '霧の中には建てられません' };
+  assert.deepEqual(F.placeCheck(no, HOME), no); // ルールの理由が先
+});
+
+test('描く順：奥（X+Z が小さい）から手前へ。元の配列は変えない', () => {
+  const blds = [{ t: 'house', k: HOME + N + 1 }, { t: 'hut', k: HOME }, { t: 'well', k: HOME - N - 1 }];
+  const s = F.byDepth(blds);
+  assert.deepEqual(s.map(b => b.t), ['well', 'hut', 'house']);
+  assert.equal(blds[0].t, 'house');
+});
+
+test('画面への収め方：縦長は絵で画面を覆い、横長は絵全体を入れる。どちらも真ん中そろえ', () => {
+  const p = F.fit(390, 844);
+  assert.ok(p.s * F.FIX.iw >= 390 - 1e-6 && p.s * F.FIX.ih >= 844 - 1e-6);
+  assert.ok(Math.abs(p.dx + p.s * F.FIX.iw / 2 - 195) < 1e-6);
+  const q = F.fit(844, 390);
+  assert.ok(q.s * F.FIX.ih <= 390 + 1e-6 && q.s * F.FIX.iw <= 844 + 1e-6);
+  assert.ok(Math.abs(q.dy + q.s * F.FIX.ih / 2 - 195) < 1e-6);
+});
+
+test('建物の絵：島に置ける建物すべてに絵のファイルがある。背景の絵のパスは1か所', () => {
+  for (const t of Object.keys(BD)) assert.ok(existsSync(new URL('../' + F.sprite(t), import.meta.url)), t);
+  assert.equal(typeof F.FIX.bg, 'string');
+  assert.ok(existsSync(new URL('../' + F.FIX.bg, import.meta.url)));
+});
