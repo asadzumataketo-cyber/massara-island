@@ -414,7 +414,7 @@ function loop(now) {
   if (war) { ctr.update(); R3.render(scene, cam); return; }
   if (sea) sea.userData.update(reduced.matches ? 0 : sec);
   acc += dt; if (acc > 1) { acc = 0; ui.hud(); for (let k = 0; k < N * N; k++) refreshNode(k); }
-  if (fx()) { fx().draw(st().blds, place, now); return; } // 固定の絵：3D は描かない
+  if (fx()) { fx().draw(st().blds, place, now, reduced.matches); return; } // 固定の絵：3D は描かない（動きを減らす設定では景色も止める）
   peopleUpdate(dt); drift(dt);
   if (place && place.ghost) place.ghost.position.y = .05 + Math.sin(now / 200) * .04;
   ctr.update(); R3.render(scene, cam);

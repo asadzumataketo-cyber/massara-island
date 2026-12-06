@@ -94,3 +94,28 @@ test('格子の内外：外の建物は固定ホームでは描かない。数�
 test('建物の絵の一覧：島に置ける全種類（1枚でも読めなければ3Dへ戻すため）', () => {
   assert.deepEqual([...F.spriteKinds()].sort(), Object.keys(BD).sort());
 });
+
+test('画面と絵の座標の行き来は1か所（後で拡大を足す時もここだけ）', () => {
+  const v = { s: .5, dx: -40, dy: 12 };
+  assert.deepEqual(F.picToScreen(v, 100, 200), { x: 10, y: 112 });
+  assert.deepEqual(F.screenToPic(v, 10, 112), { x: 100, y: 200 });
+});
+
+test('水のきらめきの場所：水の色の点だけを、同じ絵なら毎回同じに選ぶ', () => {
+  const w = 4, h = 2, px = [];
+  const put = (r, g, b) => px.push(r, g, b, 255);
+  put(30, 150, 210); put(110, 170, 60); put(40, 170, 220); put(200, 190, 150);
+  put(110, 170, 60); put(25, 120, 200); put(110, 170, 60); put(110, 170, 60);
+  const a = F.waterSpots(px, w, h, 10, 7), b = F.waterSpots(px, w, h, 10, 7);
+  assert.deepEqual(a, b);
+  assert.ok(a.length > 0 && a.length <= 10);
+  const water = new Set(['0,0', '2,0', '1,1']);
+  a.forEach(p => assert.ok(water.has(p.x + ',' + p.y), JSON.stringify(p)));
+});
+
+test('旗の揺れ：揺らす建物の旗の範囲は絵（512四方）の中', () => {
+  for (const [t, rs] of Object.entries(F.FLAGS)) {
+    assert.ok(t in BD, t);
+    rs.forEach(([x, y, w, h]) => assert.ok(x >= 0 && y >= 0 && x + w <= 512 && y + h <= 512));
+  }
+});

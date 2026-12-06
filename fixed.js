@@ -69,3 +69,19 @@ export function fit(W, H2) {
   const s = W <= H2 ? Math.max(W / FIX.iw, H2 / FIX.ih) : Math.min(W / FIX.iw, H2 / FIX.ih);
   return { s, dx: (W - FIX.iw * s) / 2, dy: (H2 - FIX.ih * s) / 2 };
 }
+
+// 画面 ↔ 絵 の座標（タップ・描画・浮かぶ文字はすべてここを通す。拡大や移動を足す時は v を変えるだけ）。v：{ s, dx, dy }
+export const picToScreen = (v, x, y) => ({ x: x * v.s + v.dx, y: y * v.s + v.dy });
+export const screenToPic = (v, cx, cy) => ({ x: (cx - v.dx) / v.s, y: (cy - v.dy) / v.s });
+
+// 水のきらめきの場所：縮めた絵の画素（RGBA の並び、w×h）から水の色（青が強い）の点を n 個まで選ぶ。seed が同じなら同じ点
+export function waterSpots(px, w, h, n, seed) {
+  const water = [];
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = (y * w + x) * 4, r = px[i], g = px[i + 1], b = px[i + 2]; if (b > 150 && b > r + 60 && b >= g) water.push({ x, y }); }
+  let a = seed | 0; const rnd = () => { a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+  const out = [];
+  for (let i = 0; i < n && water.length; i++) out.push(water.splice(rnd() * water.length | 0, 1)[0]);
+  return out;
+}
+// 揺らす旗の布（建物の絵 512 四方の中の [x, y, 幅, 高さ]。左の辺が竿の側）
+export const FLAGS = { tower: [[254, 34, 54, 48], [299, 48, 64, 52]] };
