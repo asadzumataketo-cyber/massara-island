@@ -75,15 +75,16 @@ function patch(mat, key, uniforms, decl, fragDecl, frag) {
 /* ---------- 地面：島の上面と岸の部品。草・砂・岩（頂点の kind は vec3 の重み）と、土の道 ---------- */
 // 模様の強さと大きさ（1マス＝1）。繰り返しが目立たないよう、大きなタイルを広めに貼る
 // k：模様の強さ、h：タイルの色味へ寄せる強さ（頂点の色の明るさは保つ）、sc：大きさ
-const GROUND = { grass: { k: .9, h: .5, sc: .3 }, sand: { k: .75, h: .35, sc: .34 }, rock: { k: .95, h: .3, sc: .5 }, water: { k: .8, h: .55, sc: .5 } };
+const GROUND = { grass: { k: .9, h: .75, sc: .3 }, sand: { k: .75, h: .35, sc: .34 }, rock: { k: .5, h: .2, sc: .5 }, water: { k: .8, h: .55, sc: .5 } };
 // 道の材質。roadTex：N×N の道の濃さ（look.js の roadMask）。タイルが1枚も読めていなければ null（今の色のまま）
-export function groundMaterial(roadTex) {
+// calm：戦闘画面用。兵や建物が読めるよう、草と砂の模様を弱める、土の道は敷かない（岩・池はそのまま）
+export function groundMaterial(roadTex, calm = false) {
   if (!T || !(has('grass') || has('sand') || has('rock'))) return null;
   const u = {
     tGrass: { value: tex('grass') }, tSand: { value: tex('sand') }, tRock: { value: tex('rock') }, tDirt: { value: tex('dirt') }, tWater: { value: tex('water') }, tRoad: { value: roadTex },
     aGrass: { value: avg('grass') }, aSand: { value: avg('sand') }, aRock: { value: avg('rock') }, aWater: { value: avg('water') },
     // 強さ：草・砂・岩・道（読めていないタイルは 0）
-    uK: { value: new T.Vector4(has('grass') * GROUND.grass.k, has('sand') * GROUND.sand.k, has('rock') * GROUND.rock.k, has('dirt')) },
+    uK: { value: new T.Vector4(has('grass') * GROUND.grass.k * (calm ? .3 : 1), has('sand') * GROUND.sand.k * (calm ? .45 : 1), has('rock') * GROUND.rock.k, has('dirt') * (calm ? 0 : 1)) },
     uH: { value: new T.Vector4(has('grass') * GROUND.grass.h, has('sand') * GROUND.sand.h, has('rock') * GROUND.rock.h, has('water') * GROUND.water.h) },
     uW: { value: has('water') * GROUND.water.k },
   };
@@ -103,6 +104,7 @@ export function groundMaterial(roadTex) {
     // 土の道：マスの濃さをなだらかに引き、草の模様でふちを崩す。草の上面だけ
     float rm = texture2D(tRoad, (vWP.xz + vec2(${(C0 + .5).toFixed(2)})) / ${N.toFixed(1)}).r;
     float rd = smoothstep(.42, .66, rm + (dG.g - 1.) * .45) * w.x * step(.7, n.y) * uK.w;
+    c = mix(vec3(dot(c, vec3(.2126, .7152, .0722))), c, 1. + .08 * w.x) * (1. - .1 * w.x); // 草は濃い黄緑に（少し暗く）
     c = mix(c, tp(tDirt, vWP, n, .42, vec2(0.)) * vec3(.9, .86, .8) * (.55 + .45 * dG.g), rd * .9);
     diffuseColor.rgb = c;`);
 }
@@ -138,6 +140,6 @@ export function buildingMaterial() {
 export function seaTexture(u) {
   loadTex().then(() => {
     if (!TEX.water) return;
-    u.wt.value = TEX.water.map; u.wa.value.set(...TEX.water.avg); u.wk.value = .6;
+    u.wt.value = TEX.water.map; u.wa.value.set(...TEX.water.avg); u.wk.value = .3;
   });
 }

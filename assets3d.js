@@ -72,8 +72,8 @@ export function loadKit() {
 // 島の地形（TT：地形の配列）。部品が読めていなければ null。{ mesh, paint(dim), drop() }
 // paint(dim)：dim(k) が真のマス（霧の外）を、models.js の paintTiles と同じ式で暗くする
 const hash = i => { const x = Math.sin(i * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
-// setRoads(blds)：建物のマスを結ぶ土の道を引き直す（建物が増減した時に呼ぶ）
-export function buildIsland(TT) {
+// calm：戦闘画面用（模様を弱め、建物の足もとの土の輪は無し）。setRoads(blds)：建物のマスを結ぶ土の道を引き直す（建物が増減した時に呼ぶ）
+export function buildIsland(TT, calm = false) {
   if (KIT.size < KIT_PARTS.length) return null;
   const pos = [], nor = [], col = [], kind = [], owner = [], c = new T.Color();
   const gk = (r, g, b) => { const i = ['grass', 'sand', 'rock'].indexOf(groundKind(r, g, b)); kind.push(i === 0 ? 1 : 0, i === 1 ? 1 : 0, i === 2 ? 1 : 0, 0); }; // 地面の質感の重み（草・砂・岩・池の水）
@@ -103,7 +103,7 @@ export function buildIsland(TT) {
   geo.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); geo.setAttribute('normal', new T.Float32BufferAttribute(nor, 3)); geo.setAttribute('color', ca);
   const roadData = new Uint8Array(N * N), roadTex = new T.DataTexture(roadData, N, N, T.LuminanceFormat, T.UnsignedByteType);
   roadTex.magFilter = roadTex.minFilter = T.LinearFilter; roadTex.needsUpdate = true;
-  const tm = groundMaterial(roadTex); // 質感タイルが読めていれば草・砂・岩・道の質感を乗せる（読めていなければ今の色のまま）
+  const tm = groundMaterial(roadTex, calm); // 質感タイルが読めていれば草・砂・岩・道の質感を乗せる（読めていなければ今の色のまま）
   if (tm) geo.setAttribute('kind', new T.Float32BufferAttribute(kind, 4));
   const mat = tm || new T.MeshLambertMaterial({ vertexColors: true }), mesh = new T.Mesh(geo, mat); mesh.receiveShadow = true;
   const fog = new T.Color(0x6c7f8c).convertSRGBToLinear();
@@ -117,6 +117,6 @@ export function buildIsland(TT) {
     }
     ca.needsUpdate = true;
   };
-  const setRoads = blds => { roadData.set(roadMask(blds, TT)); roadTex.needsUpdate = true; };
+  const setRoads = blds => { const m = roadMask(blds, TT); if (calm) for (let k = 0; k < m.length; k++) if (m[k] < 255) m[k] = 0; roadData.set(m); roadTex.needsUpdate = true; };
   return { mesh, paint, setRoads, drop: () => { geo.dispose(); mat.dispose(); roadTex.dispose(); } };
 }

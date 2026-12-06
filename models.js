@@ -112,7 +112,7 @@ export function makeSea(field) {
         // 浅瀬のタイル：波とは別にゆっくり流す。大きさの違う2枚を重ねて繰り返しを隠し、岸に近いほど濃く出す
         if (wk > 0.) {
           vec3 w1 = pow(texture2D(wt, vW * .13 + vec2(t * .010, t * .007)).rgb, vec3(2.2)) / wa, w2 = pow(texture2D(wt, vW * .047 - vec2(t * .004, t * .006)).rgb, vec3(2.2)) / wa;
-          c *= mix(vec3(1.), clamp(w1 * pow(w2, vec3(.6)), .4, 1.8), wk * (.55 + .45 * smoothstep(0., .6, s)));
+          c *= mix(vec3(1.), clamp(w1 * pow(w2, vec3(.6)), .4, 1.8), wk * (.2 + .8 * smoothstep(0., .6, s)));
         }
         float glint = pow(max(dot(reflect(-sunDir, n), normalize(vec3(.4, .8, .45))), 0.), 40.);
         c += vec3(1., .95, .85) * glint * .55;
