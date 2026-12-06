@@ -5,7 +5,7 @@ import { UNIT, summary } from './battle.js';
 import { N, C0, isLand, TROOPS, CAPTAINS, RES, ENERGY } from './rules.js';
 import { unitModel, wallModel, extraModel, bldModel, paintTiles, makeSea, bake } from './models.js';
 import { shoreField, burn, fxBudget, countUp } from './gfx.js';
-import { glbBuilding } from './assets3d.js';
+import { glbBuilding, buildIsland } from './assets3d.js';
 import { createFlow, put, go, quit, advance, ext, decline, clockLabel, deployTiles, QUIPS, energyAt, resultKind } from './battle-flow.js';
 
 const T3 = globalThis.THREE;
@@ -90,6 +90,8 @@ function run({ f, st, call, scene, cam, ctr, name, toast, unhook, done }) {
   const sea = add(makeSea(shoreField(T, N))); own.push({ dispose: sea.userData.drop });
   const tiles = add(new T3.InstancedMesh(mine(new T3.BoxGeometry(1, 1, 1)), mine(new T3.MeshLambertMaterial({ color: lin(0xffffff) })), N * N));
   tiles.receiveShadow = true; paintTiles(tiles, T);
+  const isl = buildIsland(T); // 岸の部品が読めていれば、組み立てた地形に差し替える（タップの判定は tiles のまま）
+  if (isl) { add(isl.mesh); own.push({ dispose: isl.drop }); tiles.visible = false; }
   const hasB = new Set(b.blds.map(o => o.k));
   const inst = (geo, mat, list, fn) => {
     const m = add(new T3.InstancedMesh(mine(geo), mine(mat), Math.max(1, list.length)));
@@ -112,9 +114,12 @@ function run({ f, st, call, scene, cam, ctr, name, toast, unhook, done }) {
   const isWall = k => b.blds.some(o => o.t === 'wall' && o.k === k);
   const BV = b.blds.map(o => {
     let m;
-    if (o.t === 'wall') { m = wallModel(); m.scale.setScalar(.95); if ((isWall(o.k - N) || isWall(o.k + N)) && !(isWall(o.k - 1) || isWall(o.k + 1))) m.rotation.y = Math.PI / 2; }
+    if ((m = glbBuilding(o.t))) { // Blender 製の glb（形と材質は共有。捨てない）
+      const [x, z] = P(o.k); m.position.set(x, 0, z);
+      m.rotation.y = o.t === 'wall' ? ((isWall(o.k - N) || isWall(o.k + N)) && !(isWall(o.k - 1) || isWall(o.k + 1)) ? Math.PI / 2 : 0) : (rnd(o.k) * 4 | 0) * Math.PI / 2;
+    }
+    else if (o.t === 'wall') { m = wallModel(); m.scale.setScalar(.95); if ((isWall(o.k - N) || isWall(o.k + N)) && !(isWall(o.k - 1) || isWall(o.k + 1))) m.rotation.y = Math.PI / 2; }
     else if (o.t === 'tower') { m = extraModel('tower'); m.scale.setScalar(1.05); }
-    else if ((m = glbBuilding(o.t))) { const [x, z] = P(o.k); m.position.set(x, 0, z); m.rotation.y = (rnd(o.k) * 4 | 0) * Math.PI / 2; } // Blender 製の glb（形と材質は共有。捨てない）
     else {
       const g = bldModel({ t: o.t, k: o.k });
       if (g.children.length <= 1) { // 島の描き方に無い建物（石の土台だけ）（フルメンなど）：真鍮の帽子をかぶった石の台
