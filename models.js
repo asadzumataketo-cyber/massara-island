@@ -2,6 +2,7 @@
 // three.js r128 は index.html が CDN の通常スクリプトで読み込む（グローバルの THREE）。ここはそれを使うだけ。
 // Node のテスト（npm test）からは読み込まない。確認は tools/models-check.mjs（Playwright）で行う。
 import { N, C0, nb } from './rules.js';
+import { seaTexture } from './tex.js';
 const T = globalThis.THREE;
 
 /* ---------- 島の建物用（game.js から移した。見た目は変えない） ---------- */
@@ -88,6 +89,7 @@ export function makeSea(field) {
   tex.magFilter = tex.minFilter = T.LinearFilter; tex.needsUpdate = true;
   const u = T.UniformsUtils.merge([T.UniformsLib.fog, { t: { value: 0 }, deep: { value: lin('#1b5c9a') }, shal: { value: lin('#33b8cf') }, foam: { value: lin('#f4fbff') }, sunDir: { value: new T.Vector3(-6, 9, 8).normalize() } }]);
   u.shore = { value: tex };
+  Object.assign(u, { wt: { value: null }, wa: { value: new T.Vector3(1, 1, 1) }, wk: { value: 0 } }); // 浅瀬のタイル（tex.js の seaTexture が読めたら入れる。読めなければ今のまま）
   const m = new T.ShaderMaterial({
     uniforms: u, fog: true,
     vertexShader: `varying vec2 vW;
@@ -95,7 +97,7 @@ export function makeSea(field) {
       void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xz; vec4 mvPosition = viewMatrix * w; gl_Position = projectionMatrix * mvPosition;
         #include <fog_vertex>
       }`,
-    fragmentShader: `uniform float t; uniform vec3 deep, shal, foam, sunDir; uniform sampler2D shore; varying vec2 vW;
+    fragmentShader: `uniform float t; uniform vec3 deep, shal, foam, sunDir; uniform sampler2D shore, wt; uniform vec3 wa; uniform float wk; varying vec2 vW;
       #include <fog_pars_fragment>
       void main(){
         vec2 uv = (vW + vec2(${(C0 + .5).toFixed(2)})) / ${N.toFixed(1)};
@@ -107,6 +109,11 @@ export function makeSea(field) {
         vec3 n = normalize(vec3(-gx * .06, 1., -gz * .06));
         vec3 c = mix(deep, shal, smoothstep(.0, .75, s));
         c *= .93 + .07 * a / 2.6;
+        // 浅瀬のタイル：波とは別にゆっくり流す。大きさの違う2枚を重ねて繰り返しを隠し、岸に近いほど濃く出す
+        if (wk > 0.) {
+          vec3 w1 = pow(texture2D(wt, vW * .13 + vec2(t * .010, t * .007)).rgb, vec3(2.2)) / wa, w2 = pow(texture2D(wt, vW * .047 - vec2(t * .004, t * .006)).rgb, vec3(2.2)) / wa;
+          c *= mix(vec3(1.), clamp(w1 * pow(w2, vec3(.6)), .4, 1.8), wk * (.55 + .45 * smoothstep(0., .6, s)));
+        }
         float glint = pow(max(dot(reflect(-sunDir, n), normalize(vec3(.4, .8, .45))), 0.), 40.);
         c += vec3(1., .95, .85) * glint * .55;
         // 白波：岸に向かって寄せる帯
@@ -117,6 +124,7 @@ export function makeSea(field) {
         #include <fog_fragment>
       }`
   });
+  seaTexture(u);
   const sea = new T.Mesh(new T.PlaneGeometry(400, 400), m); sea.rotation.x = -Math.PI / 2; sea.position.y = -.42;
   sea.userData.update = sec => { u.t.value = sec; };
   sea.userData.drop = () => { tex.dispose(); m.dispose(); sea.geometry.dispose(); };
