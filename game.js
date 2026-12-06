@@ -104,7 +104,7 @@ const bO = []; let bKey = '';
 function refreshB() { const key = JSON.stringify(st().blds); if (key === bKey) return; bKey = key; bO.forEach(o => { scene.remove(o); drop(o); }); bO.length = 0; st().blds.forEach(b => { const o = bModel(b, st().blds); bO.push(o); scene.add(o); }); if (terr) terr.setRoads(st().blds); }
 const fogRing = new THREE.Mesh(new THREE.RingGeometry(1, 1.06, 64), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: .55 })); fogRing.rotation.x = -Math.PI / 2; fogRing.position.y = .04; scene.add(fogRing);
 
-// 固定の絵のホーム画面（?view=fixed、&grid=1 で較正用の格子）。背景の絵が読めたら（ok）こちらで描き、読めなければ今の3Dのまま
+// 固定の絵のホーム画面（標準。?view=3d で今の3D、?grid=1 で較正用の格子）。背景の絵が読めたら（ok）こちらで描き、読めなければ今の3Dのまま
 const FX = fixedOn(location.search) ? createFixedView({ tap: e => tap(e), debug: new URLSearchParams(location.search).get('grid') === '1' }) : null;
 const fx = () => FX && FX.ok ? FX : null;
 if (FX) FX.ready.then(ok => { if (!ok) { console.warn('島の絵を読めませんでした（今の3Dのまま）'); FX.dispose(); } });
@@ -323,6 +323,7 @@ function tap(e) {
   ui.card.hide();
   const res = ty === 'forest' ? 'w' : ty === 'rock' ? 's' : ty === 'ore' ? 'i' : null;
   if (res) {
+    if (fx()) return; // 固定の絵では木・岩・鉱石の模型を描かないので、見えない所で採取しない
     const a = amtNow(k); if (a <= 0) return toast(ty === 'forest' ? '苗木が育つのを待とう' : '掘りつくした。しばらく待とう');
     if (disp()[res] >= V0.cap) return floatText(k, '倉庫がいっぱい', 1);
     // 先に見た目だけ反映して、まとめてサーバーへ

@@ -5,11 +5,12 @@ import * as F from '../fixed.js';
 import { N, HOME, BD } from '../rules.js';
 import { existsSync } from 'node:fs';
 
-test('旗：?view=fixed の時だけ有効（既定は今の3D）', () => {
+test('旗：固定の絵が標準。?view=3d の時だけ今の3D', () => {
+  assert.equal(F.fixedOn(''), true);
   assert.equal(F.fixedOn('?view=fixed'), true);
-  assert.equal(F.fixedOn('?a=1&view=fixed'), true);
-  assert.equal(F.fixedOn(''), false);
+  assert.equal(F.fixedOn('?a=1&grid=1'), true);
   assert.equal(F.fixedOn('?view=3d'), false);
+  assert.equal(F.fixedOn('?a=1&view=3d'), false);
 });
 
 test('格子：島の真ん中（HOME）のマスの中心が原点に来る', () => {
@@ -77,4 +78,19 @@ test('建物の絵：島に置ける建物すべてに絵のファイルがあ�
   for (const t of Object.keys(BD)) assert.ok(existsSync(new URL('../' + F.sprite(t), import.meta.url)), t);
   assert.equal(typeof F.FIX.bg, 'string');
   assert.ok(existsSync(new URL('../' + F.FIX.bg, import.meta.url)));
+});
+
+test('格子の内外：外の建物は固定ホームでは描かない。数は案内に使う（データは変えない）', () => {
+  assert.equal(F.inGrid(HOME), true);
+  assert.equal(F.inGrid(0), false);
+  const blds = [{ t: 'hut', k: HOME }, { t: 'wall', k: 0 }, { t: 'tower', k: N * N - 1 }];
+  const keep = JSON.stringify(blds);
+  assert.deepEqual(F.split(blds), { shown: [blds[0]], off: 2 });
+  assert.equal(JSON.stringify(blds), keep);
+  assert.equal(F.offNote(0), '');
+  assert.match(F.offNote(2), /島の外の建物 2 棟（\?view=3d で見えます）/);
+});
+
+test('建物の絵の一覧：島に置ける全種類（1枚でも読めなければ3Dへ戻すため）', () => {
+  assert.deepEqual([...F.spriteKinds()].sort(), Object.keys(BD).sort());
 });

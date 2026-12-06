@@ -1,6 +1,6 @@
-// 固定の絵のホーム画面（?view=fixed）の決まりごと。描画はしない（fixed-view.js が描く）ので node のテストで確かめられる。
+// 固定の絵のホーム画面（標準。?view=3d で今の3D）の決まりごと。描画はしない（fixed-view.js が描く）ので node のテストで確かめられる。
 // 島の絵（斜め上から見た1枚絵）の上に等角投影の格子を重ね、ゲームのマス k と絵の上の位置を行き来する。
-import { N, C0 } from './rules.js';
+import { N, C0, BD } from './rules.js';
 
 // ---- 較正はここだけ直す ----
 // bg：背景の絵（差し替える時はこのファイルを置き換えるだけ。大きさ iw×ih と構図が同じなら他は直さなくてよい）
@@ -30,7 +30,9 @@ export const FIX = {
 };
 export const sprite = t => `assets/fixed/b/${t}.webp`; // 建物の絵（512×512 を縮めたもの。足元は下端の真ん中）
 
-export const fixedOn = search => new URLSearchParams(search || '').get('view') === 'fixed';
+export const spriteKinds = () => Object.keys(BD); // 読み込む建物の絵（1枚でも読めなければ3Dへ戻す）
+// 固定の絵のホームが標準。今の3Dに戻したい時だけ ?view=3d
+export const fixedOn = search => new URLSearchParams(search || '').get('view') !== '3d';
 
 const H = Math.round(C0); // HOME の X・Z
 const c0 = H - (FIX.cols >> 1), r0 = H - (FIX.rows >> 1); // 格子の左上のマスの X・Z
@@ -46,6 +48,13 @@ export function fromPic(x, y) {
   if (c < 0 || r < 0 || c >= FIX.cols || r >= FIX.rows) return -1;
   return (H + dz) * N + H + dx;
 }
+export function inGrid(k) {
+  const c = k % N - c0, r = (k / N | 0) - r0;
+  return k >= 0 && c >= 0 && r >= 0 && c < FIX.cols && r < FIX.rows;
+}
+// 描く建物（格子の中）と、格子の外にある建物の数。st.blds はそのまま（固定ホームで描かないだけ）
+export const split = blds => { const shown = blds.filter(b => inGrid(b.k)); return { shown, off: blds.length - shown.length }; };
+export const offNote = n => n > 0 ? `島の外の建物 ${n} 棟（?view=3d で見えます）` : '';
 export function buildable(k) {
   const c = k % N - c0, r = (k / N | 0) - r0;
   return c >= 0 && r >= 0 && c < FIX.cols && r < FIX.rows && FIX.mask[r][c] === '#';

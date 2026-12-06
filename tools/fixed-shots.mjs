@@ -1,4 +1,4 @@
-// 固定の絵のホーム画面（?view=fixed）の撮影と動作確認（本番のサーバーにはつながない。偽のサーバーは tools/fake-island.mjs）。
+// 固定の絵のホーム画面（標準。?view=3d で今の3D）の撮影と動作確認（本番のサーバーにはつながない。偽のサーバーは tools/fake-island.mjs）。
 // 使い方：node tools/fixed-shots.mjs <出力フォルダ>
 //   390×844 で撮る：今の島のまま（home）・較正用の格子（grid）・目標の絵に近い並べ方（demo）・建物のカード（card）・建設（place-ok / place-ng / built）・横長（844×390）
 //   目標の絵と demo を並べた比較画像（compare.png）も作る。確かめた事と画面のエラーを標準出力と log.txt に書く。
@@ -54,22 +54,35 @@ const cellXY = (page, k) => page.evaluate(async k => { const F = await import('/
 // 1) 今の島のまま
 me.st.blds = JSON.parse(JSON.stringify(blds0));
 {
-  const { ctx, page, errs, shot } = await open({ width: 390, height: 844 }, '?view=fixed');
-  check('固定の絵で描いている（#fx が出ている）', await page.evaluate(() => { const c = document.getElementById('fx'); return !!c && getComputedStyle(c).pointerEvents === 'auto'; }));
+  const { ctx, page, errs, shot } = await open({ width: 390, height: 844 }, '');
+  check('旗なしで固定の絵が標準（#fx が出ている）', await page.evaluate(() => { const c = document.getElementById('fx'); return !!c && getComputedStyle(c).pointerEvents === 'auto'; }));
   await shot('home');
-  const off = await page.evaluate(async blds => { const F = await import('/fixed.js'); return blds.filter(b => F.fromPic(F.toPic(b.k).x, F.toPic(b.k).y) < 0).length; }, blds0);
+  const off = blds0.filter(b => !F.inGrid(b.k)).length;
   log(`[情報] 今の島の建物 ${blds0.length} 棟のうち、絵の格子の外にある建物 ${off} 棟`);
+  const note = await page.evaluate(() => { const n = document.getElementById('fxNote'); return n && !n.hidden ? n.textContent : ''; });
+  check('格子の外の建物は描かず、案内を出す', note.includes(`島の外の建物 ${off} 棟`), note);
+  check('データ（st.blds）は変えない', JSON.stringify(me.st.blds) === JSON.stringify(blds0));
+  // 格子の外の建物は押せない（足元を押しても建物のカードが出ない）
+  const ob = blds0.find(b => !F.inGrid(b.k)), op = await cellXY(page, ob.k);
+  if (op.x > 0 && op.x < 390 && op.y > 0 && op.y < 844) { await page.touchscreen.tap(op.x, op.y); await page.waitForTimeout(500); }
+  check('格子の外の建物はタップで選べない', await page.evaluate(() => document.getElementById('card').hidden || !/壊す/.test(document.getElementById('card').textContent)), `（k=${ob.k}）`);
+  await page.evaluate(() => document.querySelector('#card .x')?.click());
+  // 木・岩・鉱石のマスをタップしても採取しない（模型を描いていないので）
+  const T0 = G.genIsland(me.st.seed), rk = [...Array(G.N * G.N).keys()].find(k => F.inGrid(k) && ['forest', 'rock', 'ore'].includes(T0[k]) && G.isOpen(me.st, k) && !me.st.blds.some(b => b.k === k));
+  let gathered = 0; page.on('request', r => { if (r.url().includes('/functions/v1/island') && /"act":"gather"/.test(r.postData() || '')) gathered++; });
+  const rp = await cellXY(page, rk); await page.touchscreen.tap(rp.x, rp.y); await page.waitForTimeout(1500);
+  check('木・岩・鉱石のマスをタップしても採取しない', gathered === 0 && !(await page.evaluate(() => [...document.querySelectorAll('.pop')].some(e => /\+1/.test(e.textContent)))), `（k=${rk} ${T0[rk]}）`);
   check('画面のエラーなし', errs.length === 0, errs.slice(0, 3).join(' / ')); await ctx.close();
 }
 // 2) 較正用の格子
 {
-  const { ctx, page, errs, shot } = await open({ width: 390, height: 844 }, '?view=fixed&grid=1');
+  const { ctx, page, errs, shot } = await open({ width: 390, height: 844 }, '?grid=1');
   await shot('grid'); check('格子の表示：画面のエラーなし', errs.length === 0, errs.join(' / ')); await ctx.close();
 }
 // 3) 目標の絵に近い並べ方：描く順・タップ・建設
 me.st.blds = JSON.parse(JSON.stringify(DEMO));
 {
-  const { ctx, page, errs, shot } = await open({ width: 390, height: 844 }, '?view=fixed');
+  const { ctx, page, errs, shot } = await open({ width: 390, height: 844 }, '');
   await shot('demo');
   // 建物をタップ：屋根のあたり（足元より上）を押しても、その建物のカードが出る
   const h = await cellXY(page, 402); await page.touchscreen.tap(h.x, h.y - 25); await page.waitForTimeout(600);
@@ -103,13 +116,13 @@ me.st.blds = JSON.parse(JSON.stringify(DEMO));
 }
 // 4) 横長
 {
-  const { ctx, errs, shot } = await open({ width: 844, height: 390 }, '?view=fixed');
+  const { ctx, errs, shot } = await open({ width: 844, height: 390 }, '');
   await shot('wide'); check('横長：画面のエラーなし', errs.length === 0, errs.join(' / ')); await ctx.close();
 }
-// 5) 旗なしは今の3D（#fx を作らない）
+// 5) ?view=3d は今の3D（#fx を作らない）
 {
-  const { ctx, page, errs } = await open({ width: 390, height: 844 }, '');
-  check('旗なしは今の3Dのまま', await page.evaluate(() => !document.getElementById('fx'))); check('3D：画面のエラーなし', errs.length === 0, errs.join(' / ')); await ctx.close();
+  const { ctx, page, errs } = await open({ width: 390, height: 844 }, '?view=3d');
+  check('?view=3d は今の3Dのまま', await page.evaluate(() => !document.getElementById('fx'))); check('3D：画面のエラーなし', errs.length === 0, errs.join(' / ')); await ctx.close();
 }
 // 6) 背景の絵が読めない時は3Dに戻る
 {
@@ -117,8 +130,17 @@ me.st.blds = JSON.parse(JSON.stringify(DEMO));
   await page.route('**/island_empty.jpg', r => r.abort());
   await page.route('**/functions/v1/island', async r => { const b = JSON.parse(r.request().postData() || '{}'); r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(api(b)) }); });
   await page.addInitScript(() => { localStorage.setItem('massara-cred-v1', JSON.stringify({ id: 'b07b07b0-0000-4000-8000-0000000000aa', secret: 'x' })); });
-  await page.goto(base + '?view=fixed'); await page.waitForTimeout(3000);
+  await page.goto(base); await page.waitForTimeout(3000);
   check('背景が読めない時は #fx を外して3Dに戻る', await page.evaluate(() => !document.getElementById('fx'))); await ctx.close();
+}
+// 7) 建物の絵が1枚でも読めない時も3Dに戻る（建物が消えたままタップだけ効く状態にしない）
+{
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } }), page = await ctx.newPage();
+  await page.route('**/assets/fixed/b/well.webp', r => r.abort());
+  await page.route('**/functions/v1/island', async r => { const b = JSON.parse(r.request().postData() || '{}'); r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(api(b)) }); });
+  await page.addInitScript(() => { localStorage.setItem('massara-cred-v1', JSON.stringify({ id: 'b07b07b0-0000-4000-8000-0000000000aa', secret: 'x' })); });
+  await page.goto(base); await page.waitForTimeout(3000);
+  check('建物の絵が1枚読めない時は #fx を外して3Dに戻る', await page.evaluate(() => !document.getElementById('fx') && !document.getElementById('fxNote'))); await ctx.close();
 }
 await browser.close(); server.close();
 // 比較画像：目標の絵 | 固定の絵（demo）| 較正の格子（高さをそろえて横に並べる）
