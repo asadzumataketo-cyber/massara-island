@@ -107,7 +107,7 @@ const fogRing = new THREE.Mesh(new THREE.RingGeometry(1, 1.06, 64), new THREE.Me
 // 固定の絵のホーム画面（標準。?view=3d で今の3D、?grid=1 で較正用の格子）。背景の絵が読めたら（ok）こちらで描き、読めなければ今の3Dのまま
 const FX = fixedOn(location.search) ? createFixedView({ tap: e => tap(e), debug: new URLSearchParams(location.search).get('grid') === '1' }) : null;
 const fx = () => FX && FX.ok ? FX : null;
-if (FX) FX.ready.then(ok => { if (!ok) { console.warn('島の絵を読めませんでした（今の3Dのまま）'); FX.dispose(); } });
+if (FX) FX.ready.then(ok => ok, e => { console.warn(e); return false; }).then(ok => { if (!ok) { console.warn('島の絵を読めませんでした（今の3Dのまま）'); FX.ok = false; FX.dispose(); } });
 
 /* ---------- 村人と兵 ---------- */
 const VM = []; const bodyC = ['#e8574a', '#3f7fd0', '#f2b632', '#6cbf5a', '#a35fc9', '#f08bb0'];

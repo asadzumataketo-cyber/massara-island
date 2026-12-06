@@ -9,10 +9,10 @@ import { N } from './rules.js';
 export function createFixedView({ tap, debug }) {
   const cv = document.createElement('canvas');
   cv.id = 'fx'; cv.setAttribute('aria-label', '島の画面。タップで採取や建物の説明');
-  cv.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;z-index:1;touch-action:none;display:block;pointer-events:none';
+  cv.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;z-index:1;touch-action:none;pointer-events:none'; // 出す・隠すは下の CSS（戦闘中は隠す）だけで決める
   document.getElementById('c').after(cv);
   const st = document.createElement('style');
-  st.textContent = 'body.battle #fx,body.battle #fxNote{display:none}#fxNote{position:fixed;left:var(--l);bottom:calc(var(--bot) + 104px);z-index:2;padding:2px 10px;border-radius:999px;background:rgba(20,29,56,.55);color:#f8eed6;font-size:11px;pointer-events:none}';
+  st.textContent = '#fx{display:block}body.battle #fx,body.battle #fxNote{display:none}#fxNote{position:fixed;left:var(--l);bottom:calc(var(--bot) + 104px);z-index:2;padding:2px 10px;border-radius:999px;background:rgba(20,29,56,.55);color:#f8eed6;font-size:11px;pointer-events:none}';
   document.head.appendChild(st);
   const note = document.createElement('div'); note.id = 'fxNote'; note.hidden = true; cv.after(note); // 格子の外の建物の数の案内
   const g = cv.getContext('2d');
@@ -56,16 +56,23 @@ export function createFixedView({ tap, debug }) {
   }
   /* ---------- 景色の動きの下ごしらえ（読み込み後に一度） ---------- */
   let spots = [], cloudImg = null; const flagFree = {}; // flagFree：旗の布を抜いた建物の絵（布は動きの層で揺らして描く）
+  let motionOk = false; // 下ごしらえが全部できた時だけ景色を動かす（失敗したら動き無し）
   function prepMotion() {
-    try { // 水のきらめき：絵を 1/8 に縮めて水の色の点を選ぶ
+    try {
+      // 水のきらめき：絵を 1/8 に縮めて水の色の点を選ぶ
       const q = 8, c = document.createElement('canvas'); c.width = Math.ceil(FIX.iw / q); c.height = Math.ceil(FIX.ih / q);
       const x = c.getContext('2d'); x.drawImage(bg, 0, 0, c.width, c.height);
       spots = waterSpots(x.getImageData(0, 0, c.width, c.height).data, c.width, c.height, 70, 11).map((p, i) => ({ x: p.x * q + q / 2, y: p.y * q + q / 2, ph: i * 2.39, sp: .9 + (i % 5) * .15 }));
-    } catch (e) { spots = []; }
-    cloudImg = document.createElement('canvas'); cloudImg.width = 320; cloudImg.height = 200; const cg = cloudImg.getContext('2d'); // 雲の影：ぼやけた楕円
-    const gr = cg.createRadialGradient(160, 100, 10, 160, 100, 100); gr.addColorStop(0, 'rgba(10,30,50,.16)'); gr.addColorStop(1, 'rgba(10,30,50,0)');
-    cg.setTransform(1, 0, 0, .62, 0, 38); cg.fillStyle = gr; cg.fillRect(0, 0, 320, 320);
-    for (const [t, rs] of Object.entries(FLAGS)) { const c = document.createElement('canvas'); c.width = c.height = 512; const x = c.getContext('2d'); x.drawImage(spr[t], 0, 0, 512, 512); rs.forEach(([a, b, w, h]) => x.clearRect(a, b, w, h)); flagFree[t] = c; }
+      // 雲の影：ぼやけた楕円
+      cloudImg = document.createElement('canvas'); cloudImg.width = 320; cloudImg.height = 200; const cg = cloudImg.getContext('2d');
+      const gr = cg.createRadialGradient(160, 100, 10, 160, 100, 100); gr.addColorStop(0, 'rgba(10,30,50,.16)'); gr.addColorStop(1, 'rgba(10,30,50,0)');
+      cg.setTransform(1, 0, 0, .62, 0, 38); cg.fillStyle = gr; cg.fillRect(0, 0, 320, 320);
+      // 旗：布を抜いた建物の絵
+      for (const [t, rs] of Object.entries(FLAGS)) { const f = document.createElement('canvas'); f.width = f.height = 512; const y = f.getContext('2d'); y.drawImage(spr[t], 0, 0, 512, 512); rs.forEach(([a, b, w, h]) => y.clearRect(a, b, w, h)); flagFree[t] = f; }
+      motionOk = true;
+    } catch (e) { // 失敗したら動き無し（布を抜いた絵も使わない）
+      console.warn('景色の動きを用意できませんでした（動き無し）', e); motionOk = false; spots = []; cloudImg = null; for (const t in flagFree) delete flagFree[t];
+    }
   }
   const overlap = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
   let waving = []; // 旗を揺らす建物（手前の建物に旗が隠れない物だけ）
@@ -90,7 +97,7 @@ export function createFixedView({ tap, debug }) {
       const r = box(b.k); let im = spr[b.t];
       if (motion && !b.ghost && FLAGS[b.t]) { // 旗の布：手前の建物と重ならなければ、布を抜いた絵を置いて布は動きの層で描く
         const k = r.w / 512, fr = FLAGS[b.t].map(([x, y, w, h]) => ({ x: r.x + x * k, y: r.y + y * k, w: w * k, h: h * k }));
-        if (!all.slice(i + 1).some(o => fr.some(f => overlap(f, box(o.k))))) { im = flagFree[b.t]; waving.push({ t: b.t, r }); }
+        if (flagFree[b.t] && !all.slice(i + 1).some(o => fr.some(f => overlap(f, box(o.k))))) { im = flagFree[b.t]; waving.push({ t: b.t, r }); }
       }
       sg.globalAlpha = b.ghost ? .7 : 1;
       sg.drawImage(im, r.x, r.y - (b.ghost ? 6 + Math.sin(now / 200) * 4 : 0), r.w, r.h);
@@ -130,11 +137,10 @@ export function createFixedView({ tap, debug }) {
     if (!view.ok) return;
     const sp = split(list); blds = sp.shown; // 格子の外の建物は描かず、タップも受けない
     if (sp.off !== noteN) { noteN = sp.off; note.textContent = offNote(sp.off); note.hidden = !sp.off; }
-    const motion = !calm, key = JSON.stringify([blds, place && [place.kind, place.k, place.ok], motion]);
-    const bob = place && place.k >= 0 && motion; // 置く前の建物の上下の揺れ
-    const fresh = key !== stillKey || bob;
-    if (!fresh && (!motion || now - lastMove < 33)) return; // 変わっていない／動きは 30fps まで
-    if (fresh) { stillKey = key; paintStill(blds, place, now, motion); }
+    const motion = !calm && motionOk, key = JSON.stringify([blds, place && [place.kind, place.k, place.ok], motion]);
+    const changed = key !== stillKey, bob = place && place.k >= 0 && !calm; // bob：置く前の建物の上下の揺れ
+    if (!changed && (!(motion || bob) || now - lastMove < 33)) return; // 変わっていない／動き（置く前の揺れも）は 30fps まで
+    if (changed || bob) { stillKey = key; paintStill(blds, place, now, motion); }
     lastMove = now;
     g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(still, 0, 0);
     if (motion) paintMotion(now / 1000);
