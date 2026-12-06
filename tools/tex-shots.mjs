@@ -1,5 +1,6 @@
 // 質感タイルの「前/後」比較用の撮影。ホーム・岸・戦闘を 390×844 で撮る。本番のサーバーにはつながない（tools/fake-island.mjs）。
-// 使い方：node tools/tex-shots.mjs <出力フォルダ> <名前（before / after）>   → <出力フォルダ>/<名前>-home.png / -coast.png / -battle.png
+// 使い方：node tools/tex-shots.mjs <出力フォルダ> <名前（before / after）> [notex]   → <出力フォルダ>/<名前>-home.png / -coast.png / -battle.png
+//   notex：質感タイルの読み込みを失敗させ、今の色に戻る道（.catch）を確かめる
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -27,6 +28,7 @@ const page = await ctx.newPage(), errs = [];
 page.on('pageerror', e => errs.push(String(e)));
 page.on('console', m => { if (['error', 'warning'].includes(m.type())) errs.push(m.type() + ': ' + m.text()); });
 await page.route('**/functions/v1/island', r => { const b = JSON.parse(r.request().postData() || '{}'); r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(api(b)) }); });
+if (process.argv[4] === 'notex') await page.route('**/assets/tex/*', r => r.abort());
 await page.addInitScript(() => { localStorage.setItem('massara-cred-v1', JSON.stringify({ id: 'b07b07b0-0000-4000-8000-0000000000aa', secret: 'x' })); localStorage.setItem('massara-seen-v1', String(Date.now() + 1e9)); });
 await page.goto(base);
 await page.waitForFunction(() => document.getElementById('boot').hidden, null, { timeout: 30000 });
