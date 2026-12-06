@@ -90,8 +90,8 @@ function run({ f, st, call, scene, cam, ctr, name, toast, unhook, done }) {
   const sea = add(makeSea(shoreField(T, N))); own.push({ dispose: sea.userData.drop });
   const tiles = add(new T3.InstancedMesh(mine(new T3.BoxGeometry(1, 1, 1)), mine(new T3.MeshLambertMaterial({ color: lin(0xffffff) })), N * N));
   tiles.receiveShadow = true; paintTiles(tiles, T);
-  const isl = buildIsland(T); // 岸の部品が読めていれば、組み立てた地形に差し替える（タップの判定は tiles のまま）
-  if (isl) { add(isl.mesh); own.push({ dispose: isl.drop }); tiles.visible = false; }
+  const isl = buildIsland(T, true); // 岸の部品が読めていれば、組み立てた地形に差し替える（タップの判定は tiles のまま）
+  if (isl) { add(isl.mesh); own.push({ dispose: isl.drop }); tiles.visible = false; isl.setRoads(b.blds); }
   const hasB = new Set(b.blds.map(o => o.k));
   const inst = (geo, mat, list, fn) => {
     const m = add(new T3.InstancedMesh(mine(geo), mine(mat), Math.max(1, list.length)));
