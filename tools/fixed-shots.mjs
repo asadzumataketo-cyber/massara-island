@@ -68,10 +68,15 @@ me.st.blds = JSON.parse(JSON.stringify(blds0));
   check('格子の外の建物はタップで選べない', await page.evaluate(() => document.getElementById('card').hidden || !/壊す/.test(document.getElementById('card').textContent)), `（k=${ob.k}）`);
   await page.evaluate(() => document.querySelector('#card .x')?.click());
   // 木・岩・鉱石のマスをタップしても採取しない（模型を描いていないので）
-  const T0 = G.genIsland(me.st.seed), rk = [...Array(G.N * G.N).keys()].find(k => F.inGrid(k) && ['forest', 'rock', 'ore'].includes(T0[k]) && G.isOpen(me.st, k) && !me.st.blds.some(b => b.k === k));
+  // 上の表示・下のメニューに隠れず、手前の建物の絵にもかからない、残りのある木・岩・鉱石のマス
+  const onScreen = k => { const p = F.toPic(k), q = F.picToScreen(F.fit(390, 844), p.x, p.y); return q.x > 30 && q.x < 360 && q.y > 300 && q.y < 680; };
+  const hidden = k => me.st.blds.some(b => F.inGrid(b.k) && Math.abs(F.toPic(b.k).x - F.toPic(k).x) < 120 && F.toPic(b.k).y - F.toPic(k).y > -20 && F.toPic(b.k).y - F.toPic(k).y < 200);
+  const T0 = G.genIsland(me.st.seed), rk = [...Array(G.N * G.N).keys()].find(k => F.inGrid(k) && onScreen(k) && ['forest', 'rock', 'ore'].includes(T0[k]) && G.amt(me.st, T0, k, Date.now()) > 0 && G.isOpen(me.st, k) && !hidden(k));
   let gathered = 0; page.on('request', r => { if (r.url().includes('/functions/v1/island') && /"act":"gather"/.test(r.postData() || '')) gathered++; });
   const rp = await cellXY(page, rk); await page.touchscreen.tap(rp.x, rp.y); await page.waitForTimeout(1500);
   check('木・岩・鉱石のマスをタップしても採取しない', gathered === 0 && !(await page.evaluate(() => [...document.querySelectorAll('.pop')].some(e => /\+1/.test(e.textContent)))), `（k=${rk} ${T0[rk]}）`);
+  const tt = await page.evaluate(() => document.getElementById('toast').textContent);
+  check('そのマスをタップするとトーストで知らせる', /ひろえません/.test(tt), tt);
   check('画面のエラーなし', errs.length === 0, errs.slice(0, 3).join(' / ')); await ctx.close();
 }
 // 2) 較正用の格子
@@ -133,25 +138,68 @@ me.st.blds = JSON.parse(JSON.stringify(DEMO));
   await page.goto(base); await page.waitForTimeout(3000);
   check('背景が読めない時は #fx を外して3Dに戻る', await page.evaluate(() => !document.getElementById('fx'))); await ctx.close();
 }
-// 8) 景色の動き：水のきらめき・雲の影・カモメ・旗が動く。動きを減らす設定では止まる。fps（参考・ソフト描画）
+// 8) 景色の動き：水のきらめき・雲の影・カモメ・旗が動く。動きを減らす設定では止まる。描画回数
 const frameDiff = page => page.evaluate(async () => {
   const c = document.getElementById('fx'), x = c.getContext('2d'), grab = () => x.getImageData(0, 0, c.width, c.height).data;
   const a = grab(); await new Promise(r => setTimeout(r, 700)); const b = grab(); let n = 0;
   for (let i = 0; i < a.length; i += 16) if (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]) > 30) n++;
   return n;
 });
-const fps = page => page.evaluate(() => new Promise(res => { let n = 0; const t0 = performance.now(); const f = () => { n++; if (performance.now() - t0 < 2000) requestAnimationFrame(f); else res(Math.round(n / ((performance.now() - t0) / 1000))); }; requestAnimationFrame(f); }));
+// 描画の回数：#fx に止まった絵（still）を全面で写した回数＝描き直したコマ数と、2D の drawImage の呼び出し数（1秒あたり）
+const draws = (page, ms = 2000) => page.evaluate(ms => new Promise(res => {
+  const P = CanvasRenderingContext2D.prototype, orig = P.drawImage; let all = 0, blit = 0, raf = 0, on = true;
+  P.drawImage = function (src, ...a) { all++; if (this.canvas.id === 'fx' && src instanceof HTMLCanvasElement && src.width === this.canvas.width) blit++; return orig.call(this, src, ...a); };
+  const f = () => { raf++; if (on) requestAnimationFrame(f); }; requestAnimationFrame(f);
+  setTimeout(() => { on = false; P.drawImage = orig; const s = ms / 1000; res({ blit: Math.round(blit / s), all: Math.round(all / s), raf: Math.round(raf / s) }); }, ms);
+}), ms);
 {
   const { ctx, page, errs, shot } = await open({ width: 390, height: 844 }, '');
   const d = await frameDiff(page); check('景色が動く（0.7秒で画面の点が変わる）', d > 50, `（変わった点 ${d}）`);
-  log('[情報] 固定ホームの fps（参考・ソフト描画）', await fps(page));
+  const dm = await draws(page); log('[情報] 景色が動く時（1秒あたり）', `描き直したコマ ${dm.blit}・drawImage ${dm.all}・画面のコマ(rAF) ${dm.raf}`);
+  check('景色の動きは 30fps まで', dm.blit <= 32, `（${dm.blit}）`);
+  // 建物を置く場面（置く前の揺れ）も 30fps まで
+  await page.click('[data-go="build"]'); await page.waitForTimeout(700); await page.click('[data-act="pick"][data-v="house"]'); await page.waitForTimeout(400);
+  const hp = await cellXY(page, 351 + 26); await page.touchscreen.tap(hp.x, hp.y); await page.waitForTimeout(300);
+  const dp = await draws(page); log('[情報] 置く前の揺れの時（1秒あたり）', `描き直したコマ ${dp.blit}・drawImage ${dp.all}`);
+  check('置く前の揺れも 30fps まで', dp.blit <= 32 && dp.blit > 0, `（${dp.blit}）`);
+  await page.click('#pbNo'); await page.waitForTimeout(300);
   await shot('motion-a'); await page.waitForTimeout(1500); await shot('motion-b');
   check('景色の動き：画面のエラーなし', errs.length === 0, errs.slice(0, 3).join(' / ')); await ctx.close();
 }
 {
   const { ctx, page, errs } = await open({ width: 390, height: 844 }, '', true);
   const d = await frameDiff(page); check('動きを減らす設定では景色が止まる', d === 0, `（変わった点 ${d}）`);
+  const dc = await draws(page, 1500); check('動きを減らす設定では何も描き直さない', dc.all === 0, `（drawImage ${dc.all}/秒）`);
   check('動きを減らす設定：画面のエラーなし', errs.length === 0, errs.slice(0, 3).join(' / ')); await ctx.close();
+}
+// 9) 標準（旗なし）の経路で、画面の開閉と戦闘の出入り：戦闘中は #fx が隠れて3Dの戦闘が最前面、戻ると #fx が戻る
+{
+  const { ctx, page, errs, shot } = await open({ width: 390, height: 844 }, '');
+  const top = () => page.evaluate(() => { const e = document.elementFromPoint(innerWidth / 2, innerHeight / 2); return e ? e.id || e.tagName : ''; });
+  const fxShown = () => page.evaluate(() => getComputedStyle(document.getElementById('fx')).display !== 'none');
+  for (const go of ['build', 'sortie']) {
+    await page.click(`[data-go="${go}"]`); await page.waitForTimeout(600);
+    const on = await page.evaluate(() => !document.getElementById('scr').hidden);
+    await page.evaluate(() => document.getElementById('scrBack').click()); await page.waitForTimeout(500);
+    check(`標準：${go} の画面を開いて閉じると島の絵に戻る`, on && await page.evaluate(() => document.getElementById('scr').hidden) && await top() === 'fx');
+  }
+  await page.evaluate(() => document.body.classList.add('battle'));
+  const hid = !(await fxShown()); await page.evaluate(() => document.body.classList.remove('battle'));
+  check('body.battle の付け外しで #fx が隠れる・戻る', hid && await fxShown());
+  await page.evaluate(async () => {
+    const g = await import('/game.js'), v = await import('/battle-view.js');
+    window.__bv = v; window.__bp = v.openBattle({ call: g.call, scene: g.scene, cam: g.cam, ctr: g.ctr, to: 'b07b07b0-0000-4000-8000-000000000002', name: '上位の島' });
+  });
+  await page.waitForFunction(() => window.__bv.openBattle.last, null, { timeout: 20000 }); await page.waitForTimeout(1500);
+  const inB = { fx: await fxShown(), top: await top(), note: await page.evaluate(() => { const n = document.getElementById('fxNote'); return !!n && getComputedStyle(n).display !== 'none'; }) };
+  check('標準：戦闘中は #fx と案内が隠れ、最前面は戦闘の3D', !inB.fx && !inB.note && inB.top !== 'fx', JSON.stringify(inB));
+  await shot('battle');
+  await page.evaluate(() => { const q = document.getElementById('btQuit'); q.click(); q.click(); });
+  await page.waitForFunction(() => !document.getElementById('btRes').hidden, null, { timeout: 20000 }); await page.waitForTimeout(800);
+  await page.evaluate(() => document.getElementById('btBack').click()); await page.waitForTimeout(1500);
+  check('標準：戦闘から戻ると #fx が戻り最前面', !(await page.evaluate(() => document.body.classList.contains('battle'))) && await fxShown() && await top() === 'fx');
+  await shot('after-battle');
+  check('標準の戦闘の出入り：画面のエラーなし', errs.length === 0, errs.slice(0, 3).join(' / ')); await ctx.close();
 }
 // 7) 建物の絵が1枚でも読めない時も3Dに戻る（建物が消えたままタップだけ効く状態にしない）
 {
