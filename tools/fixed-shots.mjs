@@ -1,0 +1,135 @@
+// 固定の絵のホーム画面（?view=fixed）の撮影と動作確認（本番のサーバーにはつながない。偽のサーバーは tools/fake-island.mjs）。
+// 使い方：node tools/fixed-shots.mjs <出力フォルダ>
+//   390×844 で撮る：今の島のまま（home）・較正用の格子（grid）・目標の絵に近い並べ方（demo）・建物のカード（card）・建設（place-ok / place-ng / built）・横長（844×390）
+//   目標の絵と demo を並べた比較画像（compare.png）も作る。確かめた事と画面のエラーを標準出力と log.txt に書く。
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+import { api, me } from './fake-island.mjs';
+import * as G from '../rules.js';
+import * as S from '../screens.js';
+import * as F from '../fixed.js';
+
+const require = createRequire(import.meta.url);
+const { chromium } = require('playwright');
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const outDir = path.resolve(process.argv[2] || path.join(ROOT, '.fixed-shots'));
+const TARGET = process.argv[3] || '/home/user/claude-sogo-shosha/参考画像/目標の島_2026-12-06.png';
+fs.mkdirSync(outDir, { recursive: true });
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.webp': 'image/webp', '.png': 'image/png', '.jpg': 'image/jpeg' };
+const server = http.createServer((req, res) => {
+  const p = path.join(ROOT, decodeURIComponent(new URL(req.url, 'http://x').pathname));
+  if (!p.startsWith(ROOT) || !fs.existsSync(p) || fs.statSync(p).isDirectory()) { res.writeHead(404); return res.end(); }
+  res.writeHead(200, { 'Content-Type': TYPES[path.extname(p)] || 'application/octet-stream' }); fs.createReadStream(p).pipe(res);
+});
+await new Promise(r => server.listen(0, '127.0.0.1', r));
+const base = `http://127.0.0.1:${server.address().port}/index.html`;
+const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+const report = []; let bad = 0;
+const log = (...a) => { const s = a.join(' '); console.log(s); report.push(s); };
+const check = (what, ok, extra = '') => { log(ok ? '[OK]' : '[NG]', what, extra); if (!ok) bad++; };
+const blds0 = JSON.parse(JSON.stringify(me.st.blds));
+// 目標の絵の建物の位置をマスに直した並べ方（絵の草地＝マスクの中だけ）
+const DEMO = [{ t: 'hut', k: 351 }, { t: 'barracks', k: 247 }, { t: 'tower', k: 219 }, { t: 'house', k: 402 }, { t: 'house', k: 405 }, { t: 'store', k: 327 }, { t: 'well', k: 353 }, { t: 'lumber', k: 355 }, { t: 'house', k: 373 }, { t: 'farm', k: 401 }, { t: 'fulmen', k: 276 }, { t: 'wall', k: 249 }];
+
+async function open(viewport, q) {
+  const ctx = await browser.newContext({ viewport, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+  const page = await ctx.newPage(), errs = [];
+  page.on('pageerror', e => errs.push(String(e)));
+  page.on('console', m => { if (m.type() === 'error') errs.push(m.text()); });
+  await page.route('**/functions/v1/island', async r => { const b = JSON.parse(r.request().postData() || '{}'); r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(api(b)) }); });
+  await page.addInitScript(() => { localStorage.setItem('massara-cred-v1', JSON.stringify({ id: 'b07b07b0-0000-4000-8000-0000000000aa', secret: 'x' })); localStorage.setItem('massara-seen-v1', String(Date.now() + 1e9)); });
+  await page.goto(base + q);
+  await page.waitForFunction(() => document.getElementById('boot').hidden, null, { timeout: 30000 });
+  await page.evaluate(() => document.getElementById('dlg').classList.remove('on'));
+  await page.waitForTimeout(2000);
+  return { ctx, page, errs, shot: n => page.screenshot({ path: path.join(outDir, n + '.png') }) };
+}
+// マス k の足元の画面上の位置（fixed.js と同じ式）
+const cellXY = (page, k) => page.evaluate(async k => { const F = await import('/fixed.js'); const p = F.toPic(k), f = F.fit(innerWidth, innerHeight); return { x: p.x * f.s + f.dx, y: p.y * f.s + f.dy }; }, k);
+
+// 1) 今の島のまま
+me.st.blds = JSON.parse(JSON.stringify(blds0));
+{
+  const { ctx, page, errs, shot } = await open({ width: 390, height: 844 }, '?view=fixed');
+  check('固定の絵で描いている（#fx が出ている）', await page.evaluate(() => { const c = document.getElementById('fx'); return !!c && getComputedStyle(c).pointerEvents === 'auto'; }));
+  await shot('home');
+  const off = await page.evaluate(async blds => { const F = await import('/fixed.js'); return blds.filter(b => F.fromPic(F.toPic(b.k).x, F.toPic(b.k).y) < 0).length; }, blds0);
+  log(`[情報] 今の島の建物 ${blds0.length} 棟のうち、絵の格子の外にある建物 ${off} 棟`);
+  check('画面のエラーなし', errs.length === 0, errs.slice(0, 3).join(' / ')); await ctx.close();
+}
+// 2) 較正用の格子
+{
+  const { ctx, page, errs, shot } = await open({ width: 390, height: 844 }, '?view=fixed&grid=1');
+  await shot('grid'); check('格子の表示：画面のエラーなし', errs.length === 0, errs.join(' / ')); await ctx.close();
+}
+// 3) 目標の絵に近い並べ方：描く順・タップ・建設
+me.st.blds = JSON.parse(JSON.stringify(DEMO));
+{
+  const { ctx, page, errs, shot } = await open({ width: 390, height: 844 }, '?view=fixed');
+  await shot('demo');
+  // 建物をタップ：屋根のあたり（足元より上）を押しても、その建物のカードが出る
+  const h = await cellXY(page, 402); await page.touchscreen.tap(h.x, h.y - 25); await page.waitForTimeout(600);
+  check('建物（家）の屋根をタップでカードが出る', await page.evaluate(() => !document.getElementById('card').hidden && /家/.test(document.getElementById('card').textContent)));
+  await shot('card');
+  await page.evaluate(() => document.querySelector('#card .x')?.click()); await page.waitForTimeout(300);
+  // 建設：メニュー → 家 → マスクの外（海）をタップすると置けない、草地のマスなら置ける → 置く
+  await page.click('[data-go="build"]'); await page.waitForTimeout(700);
+  await page.click('[data-act="pick"][data-v="house"]'); await page.waitForTimeout(500);
+  const sea = await cellXY(page, 351 - 6 * 26 - 6); await page.touchscreen.tap(sea.x, sea.y); await page.waitForTimeout(300); // 格子の左上の角（海）
+  check('マスクの外は置けない', await page.evaluate(() => document.getElementById('pbGo').disabled), await page.evaluate(() => document.getElementById('pbHint').textContent));
+  await shot('place-ng');
+  // 置く場所：絵の草地（マスク）で、ルールでも置けるマスのうち島の真ん中に近いもの（見えない3Dの地形の木・岩のマスはルールで置けない）
+  const T = G.genIsland(me.st.seed), K = [...Array(G.N * G.N).keys()].filter(k => F.buildable(k) && S.canPlace(me.st, T, k, 'house', Date.now()).ok).sort((a, b) => G.dist(a) - G.dist(b))[0];
+  log(`[情報] 絵の草地 ${[...Array(G.N * G.N).keys()].filter(F.buildable).length} マスのうち、ルールでも今置けるのは ${[...Array(G.N * G.N).keys()].filter(k => F.buildable(k) && S.canPlace(me.st, T, k, 'house', Date.now()).ok).length} マス`);
+  const g = await cellXY(page, K); await page.touchscreen.tap(g.x, g.y); await page.waitForTimeout(300);
+  check('草地のマスは置ける', await page.evaluate(() => !document.getElementById('pbGo').disabled), await page.evaluate(() => document.getElementById('pbHint').textContent));
+  await shot('place-ok');
+  const n0 = me.st.blds.length;
+  await page.click('#pbGo'); await page.waitForTimeout(1200);
+  check('置くと建物が増え、建設の帯が閉じる', me.st.blds.length === n0 + 1 && me.st.blds.at(-1).k === K && await page.evaluate(() => document.getElementById('placebar').hidden));
+  await shot('built');
+  // 壊す：カードから
+  await page.touchscreen.tap(g.x, g.y); await page.waitForTimeout(500);
+  await page.evaluate(() => document.querySelector('#card [data-c="del"], #card button[data-act="del"]')?.click());
+  await page.waitForTimeout(300);
+  const dlgOn = await page.evaluate(() => document.getElementById('dlg').classList.contains('on'));
+  if (dlgOn) { await page.evaluate(() => document.getElementById('dB').lastChild.click()); await page.waitForTimeout(1000); }
+  check('カードから壊すと建物が減る', dlgOn && me.st.blds.length === n0, `（確認の小窓:${dlgOn}）`);
+  check('demo：画面のエラーなし', errs.length === 0, errs.slice(0, 3).join(' / ')); await ctx.close();
+}
+// 4) 横長
+{
+  const { ctx, errs, shot } = await open({ width: 844, height: 390 }, '?view=fixed');
+  await shot('wide'); check('横長：画面のエラーなし', errs.length === 0, errs.join(' / ')); await ctx.close();
+}
+// 5) 旗なしは今の3D（#fx を作らない）
+{
+  const { ctx, page, errs } = await open({ width: 390, height: 844 }, '');
+  check('旗なしは今の3Dのまま', await page.evaluate(() => !document.getElementById('fx'))); check('3D：画面のエラーなし', errs.length === 0, errs.join(' / ')); await ctx.close();
+}
+// 6) 背景の絵が読めない時は3Dに戻る
+{
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } }), page = await ctx.newPage();
+  await page.route('**/island_empty.jpg', r => r.abort());
+  await page.route('**/functions/v1/island', async r => { const b = JSON.parse(r.request().postData() || '{}'); r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(api(b)) }); });
+  await page.addInitScript(() => { localStorage.setItem('massara-cred-v1', JSON.stringify({ id: 'b07b07b0-0000-4000-8000-0000000000aa', secret: 'x' })); });
+  await page.goto(base + '?view=fixed'); await page.waitForTimeout(3000);
+  check('背景が読めない時は #fx を外して3Dに戻る', await page.evaluate(() => !document.getElementById('fx'))); await ctx.close();
+}
+await browser.close(); server.close();
+// 比較画像：目標の絵 | 固定の絵（demo）| 較正の格子（高さをそろえて横に並べる）
+execFileSync('python3', ['-I', '-c', `
+import sys
+from PIL import Image
+t,d,g,o=sys.argv[1:5]; ims=[Image.open(p).convert('RGB') for p in (t,d,g)]; H=1200
+ims=[i.resize((round(i.width*H/i.height),H)) for i in ims]
+W=sum(i.width for i in ims)+40; out=Image.new('RGB',(W,H),(20,29,56)); x=0
+for i in ims: out.paste(i,(x,0)); x+=i.width+20
+out.save(o)`, TARGET, path.join(outDir, 'demo.png'), path.join(outDir, 'grid.png'), path.join(outDir, 'compare.png')]);
+log('比較画像', path.join(outDir, 'compare.png'));
+fs.writeFileSync(path.join(outDir, 'log.txt'), report.join('\n') + '\n');
+process.exit(bad ? 1 : 0);

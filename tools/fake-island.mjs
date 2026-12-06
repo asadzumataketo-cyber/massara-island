@@ -34,6 +34,9 @@ export function api(body) {
     const loot = sum.pct >= 50 ? { w: 120, s: 80, f: 40 } : { w: 30 };
     return { ...view(me), out: { pct: sum.pct, loot, burnt: sum.pct >= 50 ? '倉庫' : null, lost: sum.lost, trophies: { att: sum.pct >= 50 ? 24 : -8, def: 0 }, ext: sum.ext } };
   }
+  // 建てる・壊す：撮影と確認のため、島の状態に反映するだけ（素材の支払い・ルールの判定は本物のサーバーの役目）
+  if (a === 'build') { me.st.blds.push({ t: body.t, k: body.k }); return view(me); }
+  if (a === 'demolish') { me.st.blds = me.st.blds.filter(b => b.k !== body.k); return view(me); }
   return view(me);
 }
 
