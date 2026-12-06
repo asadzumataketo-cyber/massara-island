@@ -99,7 +99,7 @@ function bModel(b, blds = []) {
 }
 const drop = o => { if (o.userData.shared) return; o.traverse(m => { if (m.isMesh) { m.geometry.dispose(); if (!m.material.userData.keep) m.material.dispose(); } }); };
 const bO = []; let bKey = '';
-function refreshB() { const key = JSON.stringify(st().blds); if (key === bKey) return; bKey = key; bO.forEach(o => { scene.remove(o); drop(o); }); bO.length = 0; st().blds.forEach(b => { const o = bModel(b, st().blds); bO.push(o); scene.add(o); }); }
+function refreshB() { const key = JSON.stringify(st().blds); if (key === bKey) return; bKey = key; bO.forEach(o => { scene.remove(o); drop(o); }); bO.length = 0; st().blds.forEach(b => { const o = bModel(b, st().blds); bO.push(o); scene.add(o); }); if (terr) terr.setRoads(st().blds); }
 const fogRing = new THREE.Mesh(new THREE.RingGeometry(1, 1.06, 64), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: .55 })); fogRing.rotation.x = -Math.PI / 2; fogRing.position.y = .04; scene.add(fogRing);
 
 /* ---------- 村人と兵 ---------- */
@@ -168,7 +168,7 @@ function apply(j) {
     const TT = T; loadKit().then(ok => { // 岸の部品が読めたら、この島の格子から地形を組み立てて差し替える（別の島に変わっていたら作らない）
       if (!ok || T !== TT || terr) return;
       const r = buildIsland(TT); if (!r) return;
-      terr = r; scene.add(r.mesh); tileM.visible = false; paintTiles();
+      terr = r; scene.add(r.mesh); tileM.visible = false; paintTiles(); r.setRoads(st().blds);
     }).catch(e => console.warn('島の地形の glb を使えませんでした（今の格子のまま）', e));
   }
   if (first) frameIsland(j.st.lv);
