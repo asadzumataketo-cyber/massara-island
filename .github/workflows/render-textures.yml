@@ -1,0 +1,34 @@
+name: Render seamless island textures
+on:
+  push:
+    branches: ['chatgpt/terrain-textures']
+    paths: ['scripts/render-textures.py', '.github/workflows/render-textures.yml']
+permissions:
+  contents: write
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install numpy==2.2.6 scipy==1.15.3 pillow==11.2.1
+      - run: python scripts/render-textures.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: island-textures
+          path: |
+            design-inbox/textures/*.png
+            texture-preview.png
+      - name: Save verified images to isolated design branch
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = "refs/heads/chatgpt/terrain-textures"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add design-inbox/textures/*.png
+          git commit -m "assets: render nine verified seamless island textures"
+          git push origin HEAD:refs/heads/chatgpt/terrain-textures
