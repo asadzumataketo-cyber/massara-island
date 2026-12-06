@@ -6,6 +6,7 @@ import { L, cone, cyl, paintTiles as paintTerrain, bldModel, wallModel, setupLoo
 import { shoreField, homeCam, sway } from './gfx.js';
 import { openBattle } from './battle-view.js';
 import { initUI } from './ui.js';
+import { loadBuildings, glbBuilding, loadKit, buildIsland } from './assets3d.js';
 const API = 'https://ybotqkapbsfkkrlibkyh.supabase.co/functions/v1/island';
 const KEY = 'sb_publishable_YSSWOpuQNVV9-xXUHf8-bw_LpA8jzws';
 const CRED = 'massara-cred-v1', SEEN = 'massara-seen-v1';
@@ -51,7 +52,8 @@ let sea = null; // 海は島の形（岸）に合わせて作る（apply）
 const tileM = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial({ color: 0xffffff }), N * N); tileM.receiveShadow = true; scene.add(tileM);
 const st = () => V0.st;
 const open = k => G.isOpen(st(), k);
-const paintTiles = () => paintTerrain(tileM, T, k => !open(k)); // 霧の外は暗く
+let terr = null; // Blender 製の岸の部品から組み立てた地形（assets3d.js）。部品が読めなければ今の格子（tileM）で描く（タップの判定はどちらでも tileM）
+const paintTiles = () => terr ? terr.paint(k => !open(k)) : paintTerrain(tileM, T, k => !open(k)); // 霧の外は暗く
 const hash = i => { const x = Math.sin(i * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
 const rockG = new THREE.DodecahedronGeometry(.32, 0); rockG.userData.keep = 1;
 const nodeO = new Array(N * N).fill(null), nodeKey = new Array(N * N).fill('');
@@ -82,10 +84,13 @@ function refreshNode(k, force) {
 }
 // 建物の模型。ムールスは wallModel（形と材質を共有する複製なので捨てない）、島の描き方に無い物（フルメン）は真鍮の帽子の石の台
 const isWallAt = (blds, k) => blds.some(o => o.t === 'wall' && o.k === k);
+const wallTurn = (blds, k) => (isWallAt(blds, k - N) || isWallAt(blds, k + N)) && !(isWallAt(blds, k - 1) || isWallAt(blds, k + 1)); // 縦に並ぶ壁は90度回す
 function bModel(b, blds = []) {
+  const gm = glbBuilding(b.t); // Blender 製の glb がある建物はそれを使う（形と材質は共有）
+  if (gm) { const [x, z] = P(b.k); gm.position.set(x, 0, z); gm.rotation.y = b.t === 'wall' ? (wallTurn(blds, b.k) ? Math.PI / 2 : 0) : (hash(b.k) * 4 | 0) * Math.PI / 2; gm.userData.k = b.k; return gm; }
   if (b.t === 'wall') {
     const m = wallModel(); m.scale.setScalar(.95); const [x, z] = P(b.k); m.position.set(x, 0, z); m.userData.k = b.k; m.userData.shared = 1;
-    if ((isWallAt(blds, b.k - N) || isWallAt(blds, b.k + N)) && !(isWallAt(blds, b.k - 1) || isWallAt(blds, b.k + 1))) m.rotation.y = Math.PI / 2;
+    if (wallTurn(blds, b.k)) m.rotation.y = Math.PI / 2;
     return m;
   }
   const g = bldModel(b);
@@ -154,10 +159,18 @@ function apply(j) {
   const prevLv = V0 ? V0.st.lv : -1;
   if (S.islandSwitched(V0, j)) { // データ連携で別の島になった：地形と資源の模型を作り直す
     T = null; first = true;
+    if (terr) { scene.remove(terr.mesh); terr.drop(); terr = null; tileM.visible = true; }
     for (let k = 0; k < N * N; k++) { if (nodeO[k]) { scene.remove(nodeO[k]); nodeO[k].geometry.dispose(); nodeO[k] = null; } nodeKey[k] = ''; }
   }
   V0 = j; recvAt = Date.now();
-  if (!T) { T = G.genIsland(j.st.seed); if (sea) { scene.remove(sea); sea.userData.drop(); } sea = makeSea(shoreField(T, N)); scene.add(sea); }
+  if (!T) {
+    T = G.genIsland(j.st.seed); if (sea) { scene.remove(sea); sea.userData.drop(); } sea = makeSea(shoreField(T, N)); scene.add(sea);
+    const TT = T; loadKit().then(ok => { // 岸の部品が読めたら、この島の格子から地形を組み立てて差し替える（別の島に変わっていたら作らない）
+      if (!ok || T !== TT || terr) return;
+      const r = buildIsland(TT); if (!r) return;
+      terr = r; scene.add(r.mesh); tileM.visible = false; paintTiles();
+    }).catch(e => console.warn('島の地形の glb を使えませんでした（今の格子のまま）', e));
+  }
   if (first) frameIsland(j.st.lv);
   if (first || prevLv !== j.st.lv) { paintTiles(); fogRing.scale.setScalar(G.LV[j.st.lv].r); fogRing.visible = j.st.lv < G.LV.length - 1; }
   refreshB();
@@ -266,6 +279,14 @@ function thumbsReady() {
   }));
   return thP;
 }
+// 建物の glb が届いたら、島の建物と、もう作ってあった建設メニューの絵を新しい模型で描き直す（届かなければ今の模型のまま）
+loadBuildings().then(ok => {
+  if (!ok) return;
+  if (V0) { bKey = ''; refreshB(); }
+  if (!thP) return;
+  thP = null; for (const k of Object.keys(TH)) delete TH[k];
+  thumbsReady().then(() => document.querySelectorAll('[data-thumb]').forEach(i => { i.src = thumb(i.dataset.thumb); }));
+}).catch(e => console.warn('建物の glb を使えませんでした（今の模型のまま）', e));
 
 /* ---------- タップ ---------- */
 const ray = new THREE.Raycaster(), mv = new THREE.Vector2(); let down = null;
