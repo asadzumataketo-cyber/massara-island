@@ -34,3 +34,23 @@
 |fort|12|mixed|10|10|100|100|7.5|
 
 JS実行環境で旧新各240戦と6つの回帰チェックを実行。npm test 全体・実機未実行。数値は暫定、隊長別・費用別・配置別の追加検証が必要。進行中戦闘の再現差が出るため、公開時は戦闘終了後に画面・サーバー同時更新。城壁の防衛価値と弓兵優位は次回検証。
+
+## 隊長別の追加検証
+node tools/captain-sim.mjs。人工島2種×隊長3種×編成2種×10戦。隊長ごとに能力に合わせた配置（ユピテル北岸、ネプトゥヌス南岸沖、アッキピテル小屋上空）。実際の勝率ではない。
+
+|島|編成|隊長|勝利/10|平均破壊%|負傷/10|平均兵損失|
+|---|---|---|---:|---:|---:|---:|
+|starter|starter|jupiter|10|100|0|0|
+|starter|mixed|jupiter|10|100|0|0|
+|starter|starter|neptune|10|100|0|2|
+|starter|mixed|neptune|10|100|0|0|
+|starter|starter|hayabusa|10|100|0|0|
+|starter|mixed|hayabusa|10|100|0|0|
+|mid|starter|jupiter|0|36.3|10|3|
+|mid|mixed|jupiter|10|100|0|9|
+|mid|starter|neptune|0|12|10|3|
+|mid|mixed|neptune|10|100|10|7.5|
+|mid|starter|hayabusa|0|10.2|10|3|
+|mid|mixed|hayabusa|10|100|10|8.1|
+
+課題: 初期兵3人でも隊長の配置差が大きい。編成・出撃方向・等費用条件の追加検証が必要。上記のHP変更は仮調整であり、対戦の公平性確定とはしない。
