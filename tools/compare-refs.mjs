@@ -8,8 +8,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
-import { fileURLToPath } from 'node:url';
-import { api } from './fake-island.mjs';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { api as apiHere } from './fake-island.mjs';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
@@ -24,6 +24,8 @@ const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable
 async function shoot(ref, query, file) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cmp-'));
   git('worktree', 'add', '-q', '--detach', dir, ref);
+  // 偽のサーバーはその版のもの（その版の島の形・ボット島の置き方で撮る）。無い版は今のものを使う
+  const fake = path.join(dir, 'tools/fake-island.mjs'), api = fs.existsSync(fake) ? (await import(pathToFileURL(fake).href + '?' + ref)).api : apiHere;
   const server = http.createServer((req, res) => {
     const p = path.join(dir, decodeURIComponent(new URL(req.url, 'http://x').pathname));
     if (!p.startsWith(dir) || !fs.existsSync(p) || fs.statSync(p).isDirectory()) { res.writeHead(404); return res.end(); }

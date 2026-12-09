@@ -8,7 +8,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { api, setFoe } from './fake-island.mjs';
-setFoe('みかん畑'); // 置ける岸が画面の真ん中に15か所ある島（ボット島の中でいちばん多い）
+setFoe('みかん畑'); // 家のある島（固定の島の上で battle-check の quit・ext・layout が通ることを確かめた攻め先）
 
 const require = createRequire(import.meta.url);
 const pw = require('playwright');

@@ -102,7 +102,7 @@ function bModel(b, blds = []) {
 const drop = o => { if (o.userData.shared) return; o.traverse(m => { if (m.isMesh) { m.geometry.dispose(); if (!m.material.userData.keep) m.material.dispose(); } }); };
 const bO = []; let bKey = '';
 function refreshB() { const key = JSON.stringify(st().blds); if (key === bKey) return; bKey = key; bO.forEach(o => { scene.remove(o); drop(o); }); bO.length = 0; st().blds.forEach(b => { const o = bModel(b, st().blds); bO.push(o); scene.add(o); }); if (terr) terr.setRoads(st().blds); }
-const fogRing = new THREE.Mesh(new THREE.RingGeometry(1, 1.06, 64), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: .55 })); fogRing.rotation.x = -Math.PI / 2; fogRing.position.y = .04; scene.add(fogRing);
+const fogRing = new THREE.Mesh(new THREE.RingGeometry(1, 1.06, 64), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: .55 })); fogRing.rotation.x = -Math.PI / 2; fogRing.position.set(P(G.HOME)[0], .04, P(G.HOME)[1]); scene.add(fogRing); // 開放範囲は HOME（絵の中心）からの距離
 
 // 固定の絵のホーム画面（標準。?view=3d で今の3D、?grid=1 で較正用の格子）。背景の絵が読めたら（ok）こちらで描き、読めなければ今の3Dのまま
 const FX = fixedOn(location.search) ? createFixedView({ tap: e => tap(e), debug: new URLSearchParams(location.search).get('grid') === '1' }) : null;
