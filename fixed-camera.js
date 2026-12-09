@@ -58,12 +58,12 @@ export function applyFling(base, cam, fling, dt, W, H, ins) {
 //   { type:'pinch', cx, cy, pcx, pcy, ratio }  2本指：中心（今・前）と、指の間隔の比
 //   { type:'tap', x, y }                        8px 未満で離した（1本指のみ）
 //   { type:'fling', vx, vy } / { type:'end' }   ドラッグ・ピンチの後に離した（速さがあれば慣性）
-export const createGesture = () => ({ p: new Map(), moved: false, samples: [] });
+export const createGesture = () => ({ p: new Map(), moved: false, multi: false, samples: [] });
 const mid = g => { const a = [...g.p.values()]; return { cx: (a[0].x + a[1].x) / 2, cy: (a[0].y + a[1].y) / 2, d: Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y) || 1 }; };
 export function down(g, id, x, y, t) {
-  if (!g.p.size) { g.moved = false; g.samples = []; }
+  if (!g.p.size) { g.moved = false; g.multi = false; g.samples = []; }
   g.p.set(id, { x, y, x0: x, y0: y, rx: x, ry: y });
-  if (g.p.size >= 2) g.moved = true; // 2本目が付いたら、もうタップではない
+  if (g.p.size >= 2) g.moved = g.multi = true; // 2本目が付いたら、もうタップではない（multi：この操作は2本指を含む）
   g.samples = [{ x, y, t }];
 }
 export function move(g, id, x, y, t) {

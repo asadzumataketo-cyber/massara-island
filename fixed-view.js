@@ -5,6 +5,7 @@
 // 背景か建物の絵が1枚でも読めない・2D が使えない時は ready が false になり、呼び出し側（game.js）は今の3D表示のまま。
 import { FIX, toPic, fromPic, buildable, byDepth, fit, sprite, spriteKinds, split, offNote, picToScreen, screenToPic, waterSpots, FLAGS } from './fixed.js';
 import { N } from './rules.js';
+import * as C from './fixed-camera.js';
 
 export function createFixedView({ tap, debug }) {
   const cv = document.createElement('canvas');
@@ -19,25 +20,51 @@ export function createFixedView({ tap, debug }) {
   const view = { ok: false, pick, screenOf, draw, dispose, el: cv };
   const spr = {}; // 建物の種類 → 読めた画像
   const img = src => new Promise(res => { const i = new Image(); i.onload = () => res(i); i.onerror = () => res(null); i.src = src; });
-  let bg = null, F = fit(1, 1), dpr = 1, back = null; // F：画面 ↔ 絵 の変換（picToScreen / screenToPic）。back：絵の外に敷く海（画面の大きさが変わった時だけ作る）
+  let bg = null, base = fit(1, 1), cam = C.initCam(base), F = C.viewOf(base, cam), ins = { top: 0, bottom: 0 }, W0 = 0, H0 = 0, dpr = 1, back = null, backKey = '', seaGr = null; // F：画面 ↔ 絵 の変換（picToScreen / screenToPic）＝基本の収め方 base に動かし量と倍率 cam を重ねたもの。back：横長で絵の左右に敷く海
   const still = document.createElement('canvas'), sg = still.getContext('2d'); let stillKey = '', lastMove = 0;
   // 背景と建物の絵をすべて読んでから使う（建物が消えたままタップだけ効く状態にしない）
   view.ready = !g ? Promise.resolve(false) : Promise.all([img(FIX.bg), ...spriteKinds().map(t => img(sprite(t)).then(i => { spr[t] = i; return i; }))])
     .then(([b, ...ss]) => { bg = b; view.ok = !!b && ss.every(Boolean); if (view.ok) { cv.style.pointerEvents = 'auto'; size(); prepMotion(); } return view.ok; });
-  function size() { dpr = Math.min(devicePixelRatio || 1, 3); cv.width = still.width = Math.round(innerWidth * dpr); cv.height = still.height = Math.round(innerHeight * dpr); F = fit(innerWidth, innerHeight); back = null; stillKey = '';
-    if (bg && (F.dx > 0 || F.dy > 0)) { // 絵の外に出る所：海の色の縦グラデーション。絵の端の帯は少しずつ溶かして境目を消す（絵の上に重ねる）
-      back = document.createElement('canvas'); back.width = Math.ceil(innerWidth / 2); back.height = Math.ceil(innerHeight / 2); const b = back.getContext('2d'), q = .5;
-      const gr = b.createLinearGradient(0, 0, 0, back.height); gr.addColorStop(0, '#1c63a8'); gr.addColorStop(.55, '#1f8fc0'); gr.addColorStop(1, '#2ab3c6'); b.fillStyle = gr; b.fillRect(0, 0, back.width, back.height);
-      const x0 = F.dx * q, y0 = F.dy * q, w = FIX.iw * F.s * q, h = FIX.ih * F.s * q, f = .07;
-      b.globalCompositeOperation = 'destination-out'; // 絵の中は抜く（端の帯だけ半分残す）
-      const cut = F.dx > 0 ? b.createLinearGradient(x0, 0, x0 + w, 0) : b.createLinearGradient(0, y0, 0, y0 + h);
-      cut.addColorStop(0, 'rgba(0,0,0,0)'); cut.addColorStop(f, '#000'); cut.addColorStop(1 - f, '#000'); cut.addColorStop(1, 'rgba(0,0,0,0)');
-      b.fillStyle = cut; b.fillRect(x0, y0, w, h); b.globalCompositeOperation = 'source-over';
-    } }
+  // 上の資源の帯・下のメニュー（や建設の帯）が画面を隠している高さ。動かせる範囲の計算に使う
+  function insets() {
+    let top = 0, bottom = 0; const box = id => { const e = document.getElementById(id); if (!e || e.hidden) return null; const r = e.getBoundingClientRect(); return r.height > 0 ? r : null; };
+    for (const id of ['hud', 'placetop']) { const r = box(id); if (r && r.top < innerHeight / 2) top = Math.max(top, r.bottom); }
+    for (const id of ['nav', 'placebar']) { const r = box(id); if (r && r.top > innerHeight / 2) bottom = Math.max(bottom, innerHeight - r.top); } // 横長では nav は右の縦並びなので、下の余白には数えない
+    return { top: Math.min(top, innerHeight * .5), bottom: Math.min(bottom, innerHeight * .5) };
+  }
+  const setCam = c => { cam = c; F = C.viewOf(base, cam); };
+  const reclamp = () => { ins = insets(); setCam(C.clampCam(base, cam, innerWidth, innerHeight, ins)); };
+  function size() { dpr = Math.min(devicePixelRatio || 1, 3); cv.width = still.width = Math.round(innerWidth * dpr); cv.height = still.height = Math.round(innerHeight * dpr); stillKey = ''; back = null;
+    const ob = base; base = fit(innerWidth, innerHeight); ins = insets(); setCam(W0 ? C.refit(ob, cam, base, W0, H0, innerWidth, innerHeight, ins) : C.initCam(base)); W0 = innerWidth; H0 = innerHeight;
+    const gr = sg.createLinearGradient(0, 0, 0, innerHeight); gr.addColorStop(0, '#1c63a8'); gr.addColorStop(.55, '#1f8fc0'); gr.addColorStop(1, '#2ab3c6'); seaGr = gr;
+  }
+  // 横長：絵の左右の外に敷く海。絵の左右の端の帯は少しずつ溶かして境目を消す（絵の上に重ねる）。絵の位置・大きさが変わった時だけ作り直す
+  function ensureBack() {
+    const key = [F.dx, F.s, innerWidth, innerHeight].join(); if (back && key === backKey) return; backKey = key;
+    back = back || document.createElement('canvas'); back.width = Math.ceil(innerWidth / 2); back.height = Math.ceil(innerHeight / 2); const b = back.getContext('2d'), q = .5;
+    b.fillStyle = seaGr; b.save(); b.scale(q, q); b.fillRect(0, 0, innerWidth, innerHeight); b.restore();
+    const x0 = F.dx * q, w = FIX.iw * F.s * q, f = .07;
+    b.globalCompositeOperation = 'destination-out'; // 絵の中は抜く（左右の端の帯だけ半分残す）
+    const cut = b.createLinearGradient(x0, 0, x0 + w, 0);
+    cut.addColorStop(0, 'rgba(0,0,0,0)'); cut.addColorStop(f, '#000'); cut.addColorStop(1 - f, '#000'); cut.addColorStop(1, 'rgba(0,0,0,0)');
+    b.fillStyle = cut; b.fillRect(x0, 0, w, back.height); b.globalCompositeOperation = 'source-over';
+  }
   addEventListener('resize', size); size();
-  let down = null;
-  cv.addEventListener('pointerdown', e => { down = { x: e.clientX, y: e.clientY }; });
-  cv.addEventListener('pointerup', e => { if (!down) return; const d = Math.hypot(e.clientX - down.x, e.clientY - down.y); down = null; if (d < 9) tap(e); });
+  /* ---------- 指の操作：ドラッグで動かす・ピンチとホイールで拡大・タップ（計算は fixed-camera.js） ---------- */
+  const gest = C.createGesture(); let fling = null, flingT = 0, calmNow = false, pop = null, wasPlace = false, aimK = -2, curPlace = null;
+  const aim = (e, x, y) => { const k = pick(x, y); if (k !== aimK) { aimK = k; tap({ clientX: x, clientY: y, target: e.target }); } }; // 建設中：指に合わせて置き場所を動かす（マスが変わった時だけ）
+  function act(a, e) {
+    if (!a) return;
+    if (a.type === 'drag') { if (curPlace && !gest.multi) aim(e, a.x, a.y); else setCam(C.panBy(base, cam, a.dx, a.dy, innerWidth, innerHeight, ins)); }
+    else if (a.type === 'pinch') { setCam(C.panBy(base, C.zoomAt(base, cam, cam.z * a.ratio, a.pcx, a.pcy, innerWidth, innerHeight, ins), a.cx - a.pcx, a.cy - a.pcy, innerWidth, innerHeight, ins)); }
+    else if (a.type === 'fling') { if (!calmNow && !(curPlace && !gest.multi)) { fling = { vx: a.vx, vy: a.vy }; flingT = performance.now(); } }
+    else if (a.type === 'tap') { const k = pick(a.x, a.y); if (!curPlace && !calmNow && blds.some(b => b.k === k)) pop = { k, t0: performance.now() }; tap(e); } // 建物をタップ：ぽんと弾む
+  }
+  cv.addEventListener('pointerdown', e => { if (e.pointerType === 'mouse' && e.button !== 0) return; try { cv.setPointerCapture(e.pointerId); } catch (_) { } reclamp(); fling = null; aimK = -2; C.down(gest, e.pointerId, e.clientX, e.clientY, e.timeStamp); });
+  cv.addEventListener('pointermove', e => act(C.move(gest, e.pointerId, e.clientX, e.clientY, e.timeStamp), e));
+  cv.addEventListener('pointerup', e => act(C.up(gest, e.pointerId, e.clientX, e.clientY, e.timeStamp), e));
+  cv.addEventListener('pointercancel', () => C.cancel(gest));
+  cv.addEventListener('wheel', e => { e.preventDefault(); fling = null; reclamp(); setCam(C.zoomAt(base, cam, cam.z * C.wheelFactor(e.deltaY, e.deltaMode), e.clientX, e.clientY, innerWidth, innerHeight, ins)); }, { passive: false });
 
   const picSpace = c => c.setTransform(dpr * F.s, 0, 0, dpr * F.s, dpr * F.dx, dpr * F.dy); // 描く時の 絵 → 画面（picToScreen と同じ変換）
   function screenOf(k) { const p = toPic(k); return picToScreen(F, p.x, p.y - FIX.th * .6); }
@@ -78,9 +105,11 @@ export function createFixedView({ tap, debug }) {
   let waving = []; // 旗を揺らす建物（手前の建物に旗が隠れない物だけ）
   /* ---------- 止まった絵 ---------- */
   function paintStill(list, place, now, motion) {
-    sg.setTransform(dpr, 0, 0, dpr, 0, 0); picSpace(sg);
+    sg.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (F.dx > .5 || F.dy > .5 || F.dy + FIX.ih * F.s < innerHeight - .5) { sg.fillStyle = seaGr; sg.fillRect(0, 0, innerWidth, innerHeight); } // 絵の外（上下の帯の裏・横長の左右）は海の色
+    picSpace(sg);
     sg.imageSmoothingQuality = 'high'; sg.drawImage(bg, 0, 0, FIX.iw, FIX.ih);
-    if (back) { sg.setTransform(dpr, 0, 0, dpr, 0, 0); sg.drawImage(back, 0, 0, innerWidth, innerHeight); picSpace(sg); } // 横長：絵の外の海と、端の溶かし
+    if (F.dx > .5) { ensureBack(); sg.setTransform(dpr, 0, 0, dpr, 0, 0); sg.drawImage(back, 0, 0, innerWidth, innerHeight); picSpace(sg); } // 横長：絵の左右の海と、端の溶かし
     if (debug) { // 較正用：格子の線と、建てられるマス（緑）
       const C0 = Math.round((N - 1) / 2), c0 = C0 - (FIX.cols >> 1), r0 = C0 - (FIX.rows >> 1);
       sg.lineWidth = 1.5;
@@ -90,7 +119,11 @@ export function createFixedView({ tap, debug }) {
         sg.strokeStyle = 'rgba(255,255,255,.7)'; sg.stroke();
       }
     }
-    if (place && place.k >= 0) { diamond(place.k, .06); sg.fillStyle = place.ok ? 'rgba(67,196,99,.55)' : 'rgba(226,87,76,.55)'; sg.fill(); }
+    if (place && place.cells) { sg.fillStyle = 'rgba(110,230,120,.2)'; sg.strokeStyle = 'rgba(190,255,190,.45)'; sg.lineWidth = 1.5; for (const k of place.cells) { diamond(k, .1); sg.fill(); sg.stroke(); } } // 置ける草地のマス：緑の薄い光
+    if (place && place.k >= 0) {
+      diamond(place.k, .06); sg.fillStyle = place.ok ? 'rgba(67,196,99,.55)' : 'rgba(226,87,76,.55)'; sg.fill();
+      if (!place.ok) { const p = toPic(place.k), w = FIX.tw * .13, h = FIX.th * .13; sg.strokeStyle = '#fff'; sg.lineWidth = 5; sg.lineCap = 'round'; sg.beginPath(); sg.moveTo(p.x - w, p.y - h); sg.lineTo(p.x + w, p.y + h); sg.moveTo(p.x + w, p.y - h); sg.lineTo(p.x - w, p.y + h); sg.stroke(); } // 置けないマス：赤い×印
+    }
     const all = byDepth(place && place.k >= 0 ? [...list, { t: place.kind, k: place.k, ghost: 1 }] : list);
     waving = [];
     all.forEach((b, i) => {
@@ -100,7 +133,9 @@ export function createFixedView({ tap, debug }) {
         if (flagFree[b.t] && !all.slice(i + 1).some(o => fr.some(f => overlap(f, box(o.k))))) { im = flagFree[b.t]; waving.push({ t: b.t, r }); }
       }
       sg.globalAlpha = b.ghost ? .7 : 1;
-      sg.drawImage(im, r.x, r.y - (b.ghost ? 6 + Math.sin(now / 200) * 4 : 0), r.w, r.h);
+      const u = pop && !b.ghost && b.k === pop.k ? popU(now) : 1, q = u < 1 ? Math.sin(Math.PI * u) : 0; // 弾み：足元を軸に縦に伸びて、横は少し縮む
+      const w = r.w * (1 - .05 * q), h = r.h * (1 + .12 * q);
+      sg.drawImage(im, r.x + (r.w - w) / 2, r.y + r.h - h - (b.ghost ? 6 + Math.sin(now / 200) * 4 : 0), w, h);
     });
     sg.globalAlpha = 1;
   }
@@ -133,17 +168,25 @@ export function createFixedView({ tap, debug }) {
     }
   }
   // place：{ kind, k, ok }（建設中の置き場所）。now：時刻（ms）。calm：動きを減らす設定（景色を動かさない）
+  const popU = now => pop ? (now - pop.t0) / 200 : 1; // 弾みの進み（0.2秒で 1）
   function draw(list, place, now, calm) {
     if (!view.ok) return;
+    calmNow = calm; curPlace = place;
+    if (!!place !== wasPlace) { wasPlace = !!place; reclamp(); } // 建設の帯が出る・消える：隠れる高さが変わる
+    if (fling) { const r = C.applyFling(base, cam, fling, Math.min(50, now - flingT), innerWidth, innerHeight, ins); flingT = now; setCam(r.cam); fling = r.done ? null : r.fling; } // 離したあとの慣性
+    if (pop && (calm || popU(now) >= 1)) pop = null;
     const sp = split(list); blds = sp.shown; // 格子の外の建物は描かず、タップも受けない
     if (sp.off !== noteN) { noteN = sp.off; note.textContent = offNote(sp.off); note.hidden = !sp.off; }
-    const motion = !calm && motionOk, key = JSON.stringify([blds, place && [place.kind, place.k, place.ok], motion]);
+    const motion = !calm && motionOk, key = JSON.stringify([blds, place && [place.kind, place.k, place.ok, place.cells && place.cells.size], motion, F.s, F.dx, F.dy, pop && [pop.k, Math.round(popU(now) * 20)]]);
     const changed = key !== stillKey, bob = place && place.k >= 0 && !calm; // bob：置く前の建物の上下の揺れ
     if (!changed && (!(motion || bob) || now - lastMove < 33)) return; // 変わっていない／動き（置く前の揺れも）は 30fps まで
+    if (changed) { const d = cv.dataset; d.cam = [F.s, F.dx, F.dy, cam.z].map(n => +n.toFixed(4)).join(','); d.pop = pop ? pop.k : ''; } // 確認用：今の見え方（s,dx,dy,倍率）と弾み中の建物
     if (changed || bob) { stillKey = key; paintStill(blds, place, now, motion); }
     lastMove = now;
     g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(still, 0, 0);
     if (motion) paintMotion(now / 1000);
+    if (pop) { const u = popU(now), p = toPic(pop.k); picSpace(g); g.strokeStyle = `rgba(255,243,190,${(1 - u) * .85})`; g.lineWidth = 4 * (1 - u) + 1; // 小さな光の輪
+      g.beginPath(); g.ellipse(p.x, p.y + FIX.th * .1, FIX.tw * (.3 + .4 * u), FIX.th * (.3 + .4 * u), 0, 0, Math.PI * 2); g.stroke(); }
   }
   function dispose() { cv.remove(); note.remove(); st.remove(); removeEventListener('resize', size); }
   return view;

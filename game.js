@@ -7,7 +7,7 @@ import { shoreField, homeCam, sway } from './gfx.js';
 import { openBattle } from './battle-view.js';
 import { initUI } from './ui.js';
 import { loadBuildings, glbBuilding, loadKit, buildIsland } from './assets3d.js';
-import { fixedOn, placeCheck } from './fixed.js';
+import { fixedOn, placeCheck, buildable } from './fixed.js';
 import { createFixedView } from './fixed-view.js';
 const API = 'https://ybotqkapbsfkkrlibkyh.supabase.co/functions/v1/island';
 const KEY = 'sb_publishable_YSSWOpuQNVV9-xXUHf8-bw_LpA8jzws';
@@ -232,6 +232,7 @@ function dropGhost() { if (!place || !place.ghost) return; const g = place.ghost
 function startPlace(kind) {
   cancelPlace(); ui.card.hide();
   place = { kind, k: -1, ghost: null, ok: false };
+  if (fx()) { const now = Date.now(); place.cells = new Set(); for (let k = 0; k < N * N; k++) if (buildable(k) && placeCheck(S.canPlace(st(), T, k, kind, now), k).ok) place.cells.add(k); } // 固定の絵：置ける草地のマス（緑の薄い光で出す）
   $('nav').hidden = true; $('hud').hidden = true; $('placetop').hidden = false; $('legend').hidden = false;
   const d = G.BD[kind];
   $('placebar').innerHTML = `<div class="pb-a"><img src="${thumb(kind)}" alt=""><div><b>${escH(d.n)}</b><small class="muted" id="pbHint">${d.shore ? '水辺のとなりをタップ' : '置く場所をタップしてください'}</small></div></div>
