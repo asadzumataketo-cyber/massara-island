@@ -210,6 +210,132 @@ const draws = (page, ms = 2000) => page.evaluate(ms => new Promise(res => {
   await page.goto(base); await page.waitForTimeout(3000);
   check('建物の絵が1枚読めない時は #fx を外して3Dに戻る', await page.evaluate(() => !document.getElementById('fx') && !document.getElementById('fxNote'))); await ctx.close();
 }
+// 10) 操作：ドラッグで動かす・ピンチとホイールで拡大・動かした後のタップ・ドラッグとタップの見分け・弾み・建設の置き場所・動きを減らす設定
+const camOf = page => page.evaluate(() => { const [s, dx, dy, z] = document.getElementById('fx').dataset.cam.split(',').map(Number); return { s, dx, dy, z }; });
+const popOf = page => page.evaluate(() => document.getElementById('fx').dataset.pop);
+const insetsOf = page => page.evaluate(() => { const r = id => { const e = document.getElementById(id); return e && !e.hidden ? e.getBoundingClientRect() : null; }; return { top: Math.max(0, ...['hud', 'placetop'].map(r).filter(Boolean).map(x => x.bottom)), bottom: Math.max(0, ...['nav', 'placebar'].map(r).filter(Boolean).map(x => innerHeight - x.top)) }; });
+const touch = (cdp, type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y], i) => ({ x, y, id: i })) });
+// 1本指でドラッグ：from → to を steps 回に分けて動かす。hold ms 止めてから離す（0 なら勢いのまま離す＝慣性）
+async function drag(cdp, page, [x0, y0], [x1, y1], { steps = 8, hold = 150 } = {}) {
+  await touch(cdp, 'touchStart', [[x0, y0]]);
+  for (let i = 1; i <= steps; i++) { await touch(cdp, 'touchMove', [[x0 + (x1 - x0) * i / steps, y0 + (y1 - y0) * i / steps]]); await page.waitForTimeout(16); }
+  if (hold) await page.waitForTimeout(hold);
+  await touch(cdp, 'touchEnd', []);
+}
+const cardOn = (page, name) => page.evaluate(n => { const c = document.getElementById('card'); return !c.hidden && c.textContent.includes(n); }, name);
+const closeCard = page => page.evaluate(() => document.querySelector('#card .x')?.click());
+me.st.blds = JSON.parse(JSON.stringify(DEMO));
+{
+  const { ctx, page, errs, shot } = await open({ width: 390, height: 844 }, '');
+  const cdp = await ctx.newCDPSession(page), ins = await insetsOf(page);
+  const c0 = await camOf(page);
+  check('はじめは 1.0 倍', c0.z === 1, JSON.stringify(c0));
+  // ホイールで拡大：カーソルの下の絵の点が動かない
+  const at = { x: 250, y: 500 }, p0 = F.screenToPic(c0, at.x, at.y);
+  await page.mouse.move(at.x, at.y); await page.mouse.wheel(0, -300); await page.waitForTimeout(300);
+  const c1 = await camOf(page), p1 = F.screenToPic(c1, at.x, at.y);
+  check('ホイールで拡大（カーソルの下の絵の点は動かない）', c1.z > 1.2 && c1.z < 1.8 && Math.hypot(p0.x - p1.x, p0.y - p1.y) < 1.5, `（倍率 ${c1.z}・ずれ ${Math.hypot(p0.x - p1.x, p0.y - p1.y).toFixed(2)}）`);
+  await page.mouse.wheel(0, -3000); await page.waitForTimeout(300);
+  check('拡大は 1.8 倍まで', (await camOf(page)).z === 1.8);
+  await page.mouse.wheel(0, 9000); await page.waitForTimeout(300);
+  check('縮小は 1.0 倍まで', (await camOf(page)).z === 1);
+  // ピンチ：2本指の間隔を広げると拡大し、中心の下の絵の点が動かない
+  const cs = await camOf(page), pc = F.screenToPic(cs, 195, 450);
+  await touch(cdp, 'touchStart', [[165, 450], [225, 450]]);
+  for (let i = 1; i <= 8; i++) { await touch(cdp, 'touchMove', [[165 - 6 * i, 450], [225 + 6 * i, 450]]); await page.waitForTimeout(16); }
+  await touch(cdp, 'touchEnd', []); await page.waitForTimeout(300);
+  const cp = await camOf(page), pp = F.screenToPic(cp, 195, 450);
+  check('ピンチで拡大（2本指の中心の下の絵の点は動かない）', cp.z > 1.5 && cp.z <= 1.8 && Math.hypot(pc.x - pp.x, pc.y - pp.y) < 2, `（倍率 ${cp.z}）`);
+  check('ピンチの後で建物のカードは出ない', await page.evaluate(() => document.getElementById('card').hidden));
+  // ドラッグで動く：上下・左右に思い切り引いても、絵の端が帯・メニューの縁で止まる
+  const free = { y0: Math.ceil(ins.top) + 30, y1: Math.floor(844 - ins.bottom) - 30 }; // 帯・メニューの上ではなく、絵のある所から始める
+  for (const [from, to, name, edge] of [[[40, free.y0], [350, free.y1], '右下へ', c => Math.abs(c.dx) < .5 && Math.abs(c.dy - ins.top) < .5], [[350, free.y1], [40, free.y0], '左上へ', c => Math.abs(c.dx + F.FIX.iw * c.s - 390) < .5 && Math.abs(c.dy + F.FIX.ih * c.s - (844 - ins.bottom)) < .5]]) {
+    for (let i = 0; i < 4; i++) { await drag(cdp, page, from, to, { steps: 10, hold: 200 }); await page.waitForTimeout(100); }
+    const c = await camOf(page), pw = F.FIX.iw * c.s, ph = F.FIX.ih * c.s;
+    check(`ドラッグ（${name}）：絵の端がちょうど画面・帯・メニューの縁で止まる`, edge(c) && c.dx <= .5 && c.dx + pw >= 390 - .5 && c.dy <= ins.top + .5 && c.dy + ph >= 844 - ins.bottom - .5, `（dx ${c.dx.toFixed(1)}・dy ${c.dy.toFixed(1)}・帯 ${ins.top.toFixed(0)}・メニュー ${ins.bottom.toFixed(0)}）`);
+  }
+  await shot('zoom-corner');
+  // 動かした・拡大した状態でのタップ：描かれている建物の屋根を押すと、その建物のカードが出る（画面→絵→マスの変換）
+  await page.mouse.move(195, 450); await page.mouse.wheel(0, 9000); await page.waitForTimeout(200); await page.mouse.wheel(0, -500); await page.waitForTimeout(300);
+  { const q = F.picToScreen(await camOf(page), F.toPic(351).x, F.toPic(351).y); const dx = Math.max(-150, Math.min(150, 195 - q.x + 25)), dy = Math.max(-150, Math.min(150, 450 - q.y + 20)); await drag(cdp, page, [195, 450], [195 + dx, 450 + dy], { hold: 200 }); await page.waitForTimeout(300); } // 島の真ん中あたりが見える所まで動かす（これも操作の確認）
+  const cz = await camOf(page); log('[情報] 拡大・移動後の見え方', JSON.stringify(cz));
+  await shot('zoom-pan');
+  const roof = k => { const q = F.picToScreen(cz, F.toPic(k).x, F.toPic(k).y); return { x: q.x, y: q.y - F.FIX.th * cz.s * 1.0 }; };
+  let hit = 0, tried = 0;
+  for (const b of DEMO.filter(b => ['hut', 'tower', 'house', 'barracks', 'store'].includes(b.t))) {
+    const r = roof(b.k); if (r.x < 20 || r.x > 370 || r.y < ins.top + 10 || r.y > 844 - ins.bottom - 10) continue;
+    // 手前の建物と重ならない（足元の真上に別の建物が描かれていない）ものだけ
+    if (DEMO.some(o => o !== b && F.toPic(o.k).y > F.toPic(b.k).y && Math.abs(F.toPic(o.k).x - F.toPic(b.k).x) < 150 && F.toPic(o.k).y - F.toPic(b.k).y < 180)) continue;
+    tried++; await page.touchscreen.tap(r.x, r.y); await page.waitForTimeout(500);
+    if (await cardOn(page, G.BD[b.t].n)) hit++; else log('[情報] 外れ', b.t, b.k, JSON.stringify(r));
+    await closeCard(page); await page.waitForTimeout(250);
+  }
+  check('動かした・拡大した後も、見えている建物を押すとその建物のカードが出る', tried >= 2 && hit === tried, `（${hit}/${tried}）`);
+  // ドラッグとタップの見分け：建物の上から始めてドラッグして離しても、カードは出ない。8px 未満のずれのタップなら出る
+  const tb = DEMO.filter(b => { const r = roof(b.k); return r.x > 60 && r.x < 330 && r.y > ins.top + 40 && r.y < 700; })[0], tr = roof(tb.k);
+  await drag(cdp, page, [tr.x, tr.y], [tr.x + 30, tr.y + 25], { steps: 5, hold: 200 }); await page.waitForTimeout(400);
+  check('建物の上からドラッグして離しても、建物は選ばれない', await page.evaluate(() => document.getElementById('card').hidden));
+  const cb = await camOf(page), tr2 = F.picToScreen(cb, F.toPic(tb.k).x, F.toPic(tb.k).y - F.FIX.th * 1.0);
+  await touch(cdp, 'touchStart', [[tr2.x, tr2.y]]); await touch(cdp, 'touchMove', [[tr2.x + 4, tr2.y + 3]]); await touch(cdp, 'touchEnd', []); await page.waitForTimeout(500);
+  check('8px 未満のずれで離したらタップ（建物のカードが出る）', await cardOn(page, G.BD[tb.t].n), `（${tb.t}）`);
+  // 弾み：タップした建物が 0.2 秒だけ弾む（#fx の data-pop）
+  await closeCard(page); await page.waitForTimeout(500);
+  const cpop = await camOf(page), pq = F.picToScreen(cpop, F.toPic(tb.k).x, F.toPic(tb.k).y - F.FIX.th * 1.0);
+  await page.touchscreen.tap(pq.x, pq.y); await page.waitForTimeout(70); const during = await popOf(page); await shot('pop');
+  await page.waitForTimeout(450); const after = await popOf(page);
+  check('建物をタップすると弾み、0.2 秒ほどで止まる', during === String(tb.k) && after === '', `（途中 ${during}・あと '${after}'）`);
+  check('操作：画面のエラーなし', errs.length === 0, errs.slice(0, 3).join(' / ')); await ctx.close();
+}
+// 慣性：勢いをつけて離すと滑って止まる（動きを減らす設定では滑らない）
+for (const reduced of [false, true]) {
+  const { ctx, page, errs } = await open({ width: 390, height: 844 }, '', reduced);
+  const cdp = await ctx.newCDPSession(page);
+  await page.mouse.move(195, 450); await page.mouse.wheel(0, -600); await page.waitForTimeout(300); // 先に拡大（動ける余地を作る）
+  await drag(cdp, page, [195, 300], [195, 520], { steps: 5, hold: 0 }); const a = await camOf(page); await page.waitForTimeout(500); const b = await camOf(page); await page.waitForTimeout(1500); const c = await camOf(page); await page.waitForTimeout(400); const d = await camOf(page);
+  if (!reduced) check('勢いをつけて離すと、慣性で少し滑って止まる', Math.abs(b.dy - a.dy) > 10 && c.dy === d.dy, `（離した時 ${a.dy.toFixed(0)} → 0.5秒後 ${b.dy.toFixed(0)} → 止まった ${c.dy.toFixed(0)}）`);
+  else check('動きを減らす設定では慣性で滑らない', b.dy === a.dy && c.dy === a.dy, `（${a.dy.toFixed(0)} → ${c.dy.toFixed(0)}）`);
+  if (reduced) { // 弾みも出ない
+    me.st.blds = JSON.parse(JSON.stringify(DEMO)); const cc = await camOf(page), q = F.picToScreen(cc, F.toPic(402).x, F.toPic(402).y - F.FIX.th * 1.0);
+    if (q.y > 150 && q.y < 700 && q.x > 20 && q.x < 370) { await page.touchscreen.tap(q.x, q.y); await page.waitForTimeout(60); check('動きを減らす設定では建物が弾まない', await popOf(page) === ''); }
+  }
+  check(`慣性（${reduced ? '動き減らす' : '通常'}）：画面のエラーなし`, errs.length === 0, errs.slice(0, 3).join(' / ')); await ctx.close();
+}
+// 建設の置き場所：置ける草地が緑の薄い光、指を動かすと建物の薄い絵がマスについてくる、離しても勝手には建たない（「置く」で建つ）
+{
+  const { ctx, page, errs, shot } = await open({ width: 390, height: 844 }, '');
+  const cdp = await ctx.newCDPSession(page);
+  await page.click('[data-go="build"]'); await page.waitForTimeout(700); await page.click('[data-act="pick"][data-v="house"]'); await page.waitForTimeout(600);
+  await shot('place-cells');
+  const T = G.genIsland(me.st.seed), ok = k => F.buildable(k) && S.canPlace(me.st, T, k, 'house', Date.now()).ok;
+  const cells = [...Array(G.N * G.N).keys()].filter(ok).sort((a, b) => G.dist(a) - G.dist(b)), A = cells[0], B = cells.find(k => k !== A && Math.abs(F.toPic(k).x - F.toPic(A).x) > 60);
+  const ins = await insetsOf(page), cm = await camOf(page);
+  check('建設中は帯の高さを読み直す（上の資源の帯が消え、建設の帯が出る）', ins.top < 100 && ins.bottom > 50, JSON.stringify(ins));
+  const sA = F.picToScreen(cm, F.toPic(A).x, F.toPic(A).y), sB = F.picToScreen(cm, F.toPic(B).x, F.toPic(B).y), sea = F.picToScreen(cm, F.toPic(351 - 6 * 26 - 6).x, F.toPic(351 - 6 * 26 - 6).y);
+  const n0 = me.st.blds.length;
+  await drag(cdp, page, [sA.x, sA.y], [sB.x, sB.y], { steps: 6, hold: 100 }); await page.waitForTimeout(300);
+  check('指を動かして離すと、置き場所がそのマスに決まる（置ける）', await page.evaluate(() => !document.getElementById('pbGo').disabled), await page.evaluate(() => document.getElementById('pbHint').textContent));
+  await shot('place-drag');
+  await drag(cdp, page, [sB.x, sB.y], [sea.x, sea.y], { steps: 6, hold: 100 }); await page.waitForTimeout(300);
+  check('置けない所（海）で離すと置けない・赤い印', await page.evaluate(() => document.getElementById('pbGo').disabled), await page.evaluate(() => document.getElementById('pbHint').textContent));
+  await shot('place-ng-x');
+  check('離しただけでは建たない', me.st.blds.length === n0);
+  await drag(cdp, page, [sea.x, sea.y], [sA.x, sA.y], { steps: 6, hold: 100 }); await page.waitForTimeout(300);
+  await page.click('#pbGo'); await page.waitForTimeout(1200);
+  check('「置く」でそのマスに建つ', me.st.blds.length === n0 + 1 && me.st.blds.at(-1).k === A, `（k=${me.st.blds.at(-1)?.k} 期待 ${A}）`);
+  check('建設：画面のエラーなし', errs.length === 0, errs.slice(0, 3).join(' / ')); await ctx.close();
+}
+// 横長：拡大・移動しても左右は海の色でつながる
+{
+  const { ctx, page, errs, shot } = await open({ width: 844, height: 390 }, '');
+  await page.mouse.move(422, 200); await page.mouse.wheel(0, -500); await page.waitForTimeout(400);
+  const c = await camOf(page); await shot('wide-zoom');
+  { const cdp = await ctx.newCDPSession(page), ins = await insetsOf(page); // 横長：メニューは右の縦並びなので下の余白は 0。絵の下端は画面の下まで来る
+    for (let i = 0; i < 4; i++) { await drag(cdp, page, [422, 372], [422, Math.ceil(ins.top) + 14], { steps: 8, hold: 200 }); await page.waitForTimeout(100); }
+    const e = await camOf(page); check('横長：上へ引くと絵の下端が画面の下で止まる（右の縦メニューを下の余白に数えない）', Math.abs(e.dy + F.FIX.ih * e.s - 390) < .5, `（下端 ${(e.dy + F.FIX.ih * e.s).toFixed(1)}・帯 ${ins.top.toFixed(0)}）`); }
+  const px = await page.evaluate(() => { const cv = document.getElementById('fx'), x = cv.getContext('2d'), at = (px, py) => [...x.getImageData(Math.round(px * cv.width / innerWidth), Math.round(py * cv.height / innerHeight), 1, 1).data]; return [at(8, 100), at(836, 300)]; });
+  check('横長：拡大しても左右は海の色（青）', c.z > 1.2 && px.every(([r, g, b]) => b > r + 40), JSON.stringify({ z: c.z, px }));
+  check('横長：画面のエラーなし', errs.length === 0, errs.join(' / ')); await ctx.close();
+}
 await browser.close(); server.close();
 // 比較画像：目標の絵 | 固定の絵（demo）| 較正の格子（高さをそろえて横に並べる）
 execFileSync('python3', ['-I', '-c', `
