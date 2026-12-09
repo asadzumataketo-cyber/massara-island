@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import * as G from '../rules.js';
 import { snapshot, createBattle, canDeploy, run, summary, isOver, MAX_TICKS, DEF_MAX } from '../battle.js';
-import { makeBots, toSeedSql, toUnseedSql, toUpdateSql } from '../tools/bots.mjs';
+import { makeBots, toSeedSql, toUnseedSql, toUpdateSql, toFixedSql } from '../tools/bots.mjs';
 import { ARMIES, rate } from '../tools/botbal.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -282,4 +282,15 @@ test('守備兵は、兵の数（上限 DEF_MAX）どおりに全員が出てく
     const b = createBattle(snapshot(bot.st, G.genIsland(bot.st.seed)), 1, { troops: {} });
     assert.equal(b.units.filter(u => u.side === 'def').length, Math.min(DEF_MAX, G.army(bot.st)), bot.name);
   }
+});
+
+test('固定の島への更新SQL：update_bots_fixed.sql は生成器の出力と同じで、ボットの印のある行の st・power・ver だけを更新する', () => {
+  const sql = toFixedSql(bots);
+  assert.equal(readFileSync(join(root, 'supabase/update_bots_fixed.sql'), 'utf8'), sql, 'update_bots_fixed.sql が生成器の出力と違う（node tools/bots.mjs で作り直す）');
+  assert.match(sql, /固定の島/);
+  const rows = sql.split('\n').filter(l => /^update isl_players/i.test(l));
+  assert.equal(rows.length, 30);
+  for (const l of rows) assert.match(l, /st @> '\{"bot": true\}'::jsonb/);
+  const js = [...sql.matchAll(/\$bot\$(.*?)\$bot\$::jsonb/gs)].map(m => JSON.parse(m[1]));
+  js.forEach((st, i) => { assert.deepEqual(st, bots[i].st); for (const b of st.blds) assert.equal(G.genIsland(st.seed)[b.k], 'grass', b.t); });
 });
