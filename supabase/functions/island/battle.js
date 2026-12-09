@@ -31,22 +31,25 @@ const CK = ['jupiter', 'neptune', 'hayabusa'];   // 隊長
 // range・speed は 1/100 タイル、cd はコマ。air:1 は空の敵も撃てる。
 // 癖：bird=狙いが外れる確率(%)、bolt=1コマごとに雷が自分に落ちる確率(1/1000)、fuel=飛べるコマ数
 export const UNIT = {
-  mars:     { hp: 120, dmg: 12, range: 120, speed: 8,  cd: 8,  move: 'land', prefer: 'any', weak: 1 },
-  diana:    { hp: 70,  dmg: 9,  range: 350, speed: 7,  cd: 10, move: 'land', prefer: 'def', air: 1, bird: 20 },
-  inf:      { hp: 60,  dmg: 5,  range: 120, speed: 8,  cd: 8,  move: 'land', prefer: 'any' },
-  jupiter:  { hp: 500, dmg: 20, range: 200, speed: 7,  cd: 10, move: 'land', prefer: 'any', air: 1, aura: 300, boost: 30, bolt: 3, boltDmg: 60 },
-  neptune:  { hp: 450, dmg: 18, range: 130, speed: 10, cd: 9,  move: 'sea',  prefer: 'any' },
-  hayabusa: { hp: 250, dmg: 15, range: 150, speed: 14, cd: 8,  move: 'air',  prefer: 'any', fuel: 300 }
+  mars:     { hp: 135, dmg: 12, range: 120, speed: 8,  cd: 8,  move: 'land', prefer: 'any', weak: 1 },
+  diana:    { hp: 75,  dmg: 10,  range: 350, speed: 7,  cd: 10, move: 'land', prefer: 'def', air: 1, bird: 20 },
+  inf:      { hp: 65,  dmg: 6,  range: 120, speed: 11,  cd: 8,  move: 'land', prefer: 'any' },
+  jupiter:  { hp: 440, dmg: 18, range: 200, speed: 7,  cd: 10, move: 'land', prefer: 'any', air: 1, aura: 300, boost: 25, bolt: 3, boltDmg: 60 },
+  neptune:  { hp: 480, dmg: 22, range: 130, speed: 10, cd: 9,  move: 'sea',  prefer: 'any' },
+  hayabusa: { hp: 280, dmg: 16, range: 150, speed: 14, cd: 8,  move: 'air',  prefer: 'any', fuel: 300 }
 };
 // 守り。air は空の敵への威力の倍率（見張り台は段階1の暫定で半分）。dmg の無いものは撃たない的。
 export const DEFS = {
   tower: { hp: 300, dmg: 10, range: 400, cd: 8, air: 0.5 },
-  wall:  { hp: 250 },
-  hut:   { hp: 300 },
+  wall:  { hp: 360 },
+  hut:   { hp: 350 },
   house: { hp: 200 },
+  lumber: { hp: 140 }, quarry: { hp: 180 }, farm: { hp: 120 }, fisher: { hp: 140 },
+  store: { hp: 280 }, well: { hp: 160 }, hideout: { hp: 180 }, mine: { hp: 220 },
+  barracks: { hp: 300 }, fulmen: { hp: 240 }, onsen: { hp: 180 },
   other: { hp: 150 }
 };
-const defOf = t => (t === 'tower' || t === 'wall' || t === 'hut' || t === 'house') ? DEFS[t] : DEFS.other;
+const defOf = t => Object.hasOwn(DEFS, t) ? DEFS[t] : DEFS.other;
 const cnt = n => (Number.isInteger(n) && n > 0 ? n : 0);
 const cx = k => (k % N) * 100 + 50, cz = k => (k / N | 0) * 100 + 50;
 const d2 = (ax, az, bx, bz) => (ax - bx) * (ax - bx) + (az - bz) * (az - bz);
@@ -74,7 +77,7 @@ export function createBattle(snap, seed, army) {
   };
   for (const o of snap.blds) {
     const j = b.blds.length;
-    b.blds.push({ i: o.i, t: o.t, k: o.k, hp: o.hp, max: defOf(o.t).hp, cd: 0 });
+    b.blds.push({ i: o.i, t: o.t, k: o.k, hp: o.hp, max: o.hp, cd: 0 });
     if (o.hp > 0) b.at[o.k] = j;
   }
   spawnDefenders(b, snap.troops || {});
@@ -92,9 +95,10 @@ function spawnDefenders(b, tr) {
   while (h < n && w < want.length) {
     const k = q[h++];
     for (const j of nb(k)) {
-      if (b.dist[j] >= 0 || !isLand(b.T[j]) || b.at[j] >= 0) continue;
+      if (b.dist[j] >= 0 || !isLand(b.T[j])) continue;
       b.dist[j] = b.dist[k] + 1; q[n++] = j;
-      if (w < want.length) addUnit(b, want[w++], 'def', j);
+      // 初期配置では建物を越えて空き地を探す。移動では越えない。
+      if (b.at[j] < 0 && w < want.length) addUnit(b, want[w++], 'def', j);
     }
   }
 }
@@ -102,10 +106,8 @@ function spawnDefenders(b, tr) {
 function addUnit(b, u, side, k) {
   const U = UNIT[u], id = b.nid++;
   const o = { id, u, side, x: cx(k), z: cz(k), hp: U.hp, fly: U.move === 'air' ? 1 : 0, cd: 0, tile: k, tgt: -1, path: null, pi: 0, goal: -1, ver: -1 };
-  if (side === 'atk') {
-    o.R = rng(b.seed ^ Math.imul(id, 2654435761 | 0)); // 兵ごとの癖の乱数（他の兵の数に左右されない）
-    if (U.fuel) o.fuel = U.fuel;
-  }
+  o.R = rng(b.seed ^ Math.imul(id, 2654435761 | 0)); // 両陣営で同じ癖を適用する
+  if (side === 'atk' && U.fuel) o.fuel = U.fuel;
   b.units.push(o);
   return o;
 }
@@ -273,7 +275,7 @@ function shoot(b, u, U, jup, e, j) {
   u.cd = U.cd;
   let dmg = U.dmg;
   const J = UNIT.jupiter;
-  if (jup && jup !== u && d2(u.x, u.z, jup.x, jup.z) <= J.aura * J.aura) dmg = Math.trunc(dmg * (100 + J.boost) / 100);
+  if (jup && jup.hp > 0 && jup !== u && d2(u.x, u.z, jup.x, jup.z) <= J.aura * J.aura) dmg = Math.trunc(dmg * (100 + J.boost) / 100);
   if (U.bird && (u.R() * 100 | 0) < U.bird) { // 鳥を見て狙いがそれる
     b.fx.push({ t: 'bird', x: e ? e.x : cx(b.blds[j].k), z: e ? e.z : cz(b.blds[j].k) });
     return;
@@ -310,8 +312,16 @@ function actDef(b, u) {
   if (u.cd > 0) u.cd--;
   const e = nearest(b, u, 'atk', AGGRO, U.air);
   if (!e) return;
-  if (d2(u.x, u.z, e.x, e.z) <= U.range * U.range) { if (u.cd === 0) { u.cd = U.cd; hitUnit(b, e, U.dmg, 'hit'); } }
-  else moveTo(u, e.x, e.z, U.speed);
+  if (d2(u.x, u.z, e.x, e.z) <= U.range * U.range) { if (u.cd === 0) shoot(b, u, U, null, e, -1); return; }
+  // 守備兵も陸の通路を使う。対象タイルか地形の版が変わった時だけ探索する。
+  const k = Math.floor(e.z / 100) * N + Math.floor(e.x / 100);
+  if (u.chase !== k || u.chaseVer !== b.ver) {
+    u.chase = k; u.chaseVer = b.ver;
+    bfs(b, u.tile, 'land');
+    const n = b.dist[k] >= 0 ? k : bestNb(b, k);
+    u.path = n < 0 ? null : trace(b, n); u.pi = 0;
+  }
+  walk(u, U.speed);
 }
 
 export function step(b) {
@@ -329,7 +339,8 @@ export function step(b) {
   for (const o of b.blds) {                     // 見張り台
     const D = defOf(o.t);
     if (!D.dmg || o.hp <= 0) continue;
-    if (o.cd > 0) { o.cd--; continue; }
+    if (o.cd > 0) o.cd--;
+    if (o.cd > 0) continue;
     const e = nearest(b, { x: cx(o.k), z: cz(o.k) }, 'atk', D.range, D.air > 0);
     if (e) { o.cd = D.cd; hitUnit(b, e, e.fly ? Math.trunc(D.dmg * D.air) : D.dmg, 'hit'); }
   }
@@ -381,7 +392,7 @@ export function summary(b) {
   for (const u of b.units) if (u.side === 'atk') { if (CK.includes(u.u)) used.cap = u.u; else used[u.u]++; }
   for (const f of b.fallen) {
     if (f.side === 'def') { defLost[f.u]++; continue; }
-    if (CK.includes(f.u)) { capDown = true; used.cap = f.u; } else { lost[f.u]++; used[f.u]++; }
+    if (CK.includes(f.u)) { if (f.why !== 'fuel') capDown = true; used.cap = f.u; } else { lost[f.u]++; used[f.u]++; }
   }
   return { pct: total > 0 ? Math.floor(lostHp * 100 / total) : 0, lost, capDown, used, defLost, ext: b.ext ? 1 : 0 };
 }
