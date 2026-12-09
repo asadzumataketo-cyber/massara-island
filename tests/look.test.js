@@ -50,7 +50,8 @@ test('土の道：建物のマスを結び、建物のないマスと海には�
   const T = genIsland(1), grass = [...Array(N * N).keys()].filter(k => T[k] === 'grass');
   assert.equal(roadMask([], T).every(v => v === 0), true);
   assert.equal(roadMask([{ k: grass[0] }], T).every(v => v === 0), true);
-  const a = grass.find(k => k % N === 8 && (k / N | 0) === 8), b = a + 5 + 4 * N; // 右へ5・下へ4
+  const a = grass.find(k => k % N === 9 && (k / N | 0) === 14), b = a + 5 + 4 * N; // 右へ5・下へ4（固定の島の陸の上）
+  assert.ok(T[a] === 'grass' && T[b] === 'grass');
   const m = roadMask([{ k: a }, { k: b }], T);
   assert.equal(m.length, N * N);
   assert.ok(m[a] > 0 && m[b] > 0, '建物のマスは土');
@@ -64,7 +65,8 @@ test('土の道：建物のマスを結び、建物のないマスと海には�
 
 test('土の道：3つ以上でも全部がひと続き（いちばん近い建物へつなぐ）', () => {
   const T = genIsland(1), at = (x, z) => z * N + x;
-  const blds = [at(6, 8), at(12, 8), at(12, 14), at(6, 14)].filter(k => isLand(T[k])).map(k => ({ k }));
+  const blds = [at(11, 13), at(17, 13), at(17, 18), at(11, 18)].filter(k => isLand(T[k])).map(k => ({ k })); // 固定の島の池を避けた四隅
+  assert.equal(blds.length, 4);
   const m = roadMask(blds, T), seen = new Set([blds[0].k]), q = [blds[0].k];
   while (q.length) { const c = q.pop(); for (const d of [1, -1, N, -N]) { const j = c + d; if (m[j] > 0 && !seen.has(j)) { seen.add(j); q.push(j); } } }
   for (const b of blds) assert.ok(seen.has(b.k), '建物 ' + b.k + ' に道が届く');
