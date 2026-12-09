@@ -300,6 +300,25 @@ for (const reduced of [false, true]) {
   }
   check(`慣性（${reduced ? '動き減らす' : '通常'}）：画面のエラーなし`, errs.length === 0, errs.slice(0, 3).join(' / ')); await ctx.close();
 }
+// 滑っている最中に指で止めた時、その指を離してもタップにならない（建物のカードが開かない）
+{
+  me.st.blds = JSON.parse(JSON.stringify(DEMO));
+  const { ctx, page, errs } = await open({ width: 390, height: 844 }, '');
+  const cdp = await ctx.newCDPSession(page), ins = await insetsOf(page);
+  await page.mouse.move(195, 450); await page.mouse.wheel(0, -500); await page.waitForTimeout(300);
+  { const q = F.picToScreen(await camOf(page), F.toPic(351).x, F.toPic(351).y); const dx = Math.max(-150, Math.min(150, 195 - q.x + 25)), dy = Math.max(-150, Math.min(150, 450 - q.y + 20)); await drag(cdp, page, [195, 450], [195 + dx, 450 + dy], { hold: 200 }); await page.waitForTimeout(300); }
+  const c0 = await camOf(page), up = c0.dy - (844 - ins.bottom - F.FIX.ih * c0.s) > ins.top - c0.dy; // 上下の余裕が大きい向きへ（端で止まって滑らない事を避ける）
+  await drag(cdp, page, [195, up ? 520 : 300], [195, up ? 300 : 520], { steps: 5, hold: 0 }); // 勢いをつけて離す
+  const a = await camOf(page); await page.waitForTimeout(40); const b = await camOf(page);
+  const roofOf = (c, k) => { const q = F.picToScreen(c, F.toPic(k).x, F.toPic(k).y - F.FIX.th * c.s * 1.0); return q; };
+  const tb = DEMO.find(d => { const r = roofOf(b, d.k); return r.x > 90 && r.x < 300 && r.y > ins.top + 60 && r.y < 650; }), r = roofOf(b, tb.k);
+  await touch(cdp, 'touchStart', [[r.x, r.y]]); await touch(cdp, 'touchEnd', []); await page.waitForTimeout(500);
+  check('滑っている最中に止めた指のタップでは、建物のカードが開かない', Math.abs(b.dy - a.dy) > .5 && await page.evaluate(() => document.getElementById('card').hidden), `（滑り中 ${a.dy.toFixed(1)} → ${b.dy.toFixed(1)}・建物 ${tb.t}）`);
+  await page.waitForTimeout(800); const r2 = roofOf(await camOf(page), tb.k);
+  await page.touchscreen.tap(r2.x, r2.y); await page.waitForTimeout(500);
+  check('止まった後の同じ建物のタップはカードが開く', await cardOn(page, G.BD[tb.t].n));
+  check('滑り中のタップ：画面のエラーなし', errs.length === 0, errs.slice(0, 3).join(' / ')); await ctx.close();
+}
 // 建設の置き場所：置ける草地が緑の薄い光、指を動かすと建物の薄い絵がマスについてくる、離しても勝手には建たない（「置く」で建つ）
 {
   const { ctx, page, errs, shot } = await open({ width: 390, height: 844 }, '');

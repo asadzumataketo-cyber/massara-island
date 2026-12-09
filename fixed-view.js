@@ -51,16 +51,16 @@ export function createFixedView({ tap, debug }) {
   }
   addEventListener('resize', size); size();
   /* ---------- 指の操作：ドラッグで動かす・ピンチとホイールで拡大・タップ（計算は fixed-camera.js） ---------- */
-  const gest = C.createGesture(); let fling = null, flingT = 0, calmNow = false, pop = null, wasPlace = false, aimK = -2, curPlace = null;
+  const gest = C.createGesture(); let fling = null, flingT = 0, calmNow = false, swallow = false, pop = null, wasPlace = false, aimK = -2, curPlace = null;
   const aim = (e, x, y) => { const k = pick(x, y); if (k !== aimK) { aimK = k; tap({ clientX: x, clientY: y, target: e.target }); } }; // 建設中：指に合わせて置き場所を動かす（マスが変わった時だけ）
   function act(a, e) {
     if (!a) return;
     if (a.type === 'drag') { if (curPlace && !gest.multi) aim(e, a.x, a.y); else setCam(C.panBy(base, cam, a.dx, a.dy, innerWidth, innerHeight, ins)); }
     else if (a.type === 'pinch') { setCam(C.panBy(base, C.zoomAt(base, cam, cam.z * a.ratio, a.pcx, a.pcy, innerWidth, innerHeight, ins), a.cx - a.pcx, a.cy - a.pcy, innerWidth, innerHeight, ins)); }
     else if (a.type === 'fling') { if (!calmNow && !(curPlace && !gest.multi)) { fling = { vx: a.vx, vy: a.vy }; flingT = performance.now(); } }
-    else if (a.type === 'tap') { const k = pick(a.x, a.y); if (!curPlace && !calmNow && blds.some(b => b.k === k)) pop = { k, t0: performance.now() }; tap(e); } // 建物をタップ：ぽんと弾む
+    else if (a.type === 'tap') { if (swallow) return; const k = pick(a.x, a.y); if (!curPlace && !calmNow && blds.some(b => b.k === k)) pop = { k, t0: performance.now() }; tap(e); } // 建物をタップ：ぽんと弾む
   }
-  cv.addEventListener('pointerdown', e => { if (e.pointerType === 'mouse' && e.button !== 0) return; try { cv.setPointerCapture(e.pointerId); } catch (_) { } reclamp(); fling = null; aimK = -2; C.down(gest, e.pointerId, e.clientX, e.clientY, e.timeStamp); });
+  cv.addEventListener('pointerdown', e => { if (e.pointerType === 'mouse' && e.button !== 0) return; try { cv.setPointerCapture(e.pointerId); } catch (_) { } reclamp(); if (!gest.p.size) swallow = !!fling; fling = null; aimK = -2; C.down(gest, e.pointerId, e.clientX, e.clientY, e.timeStamp); });
   cv.addEventListener('pointermove', e => act(C.move(gest, e.pointerId, e.clientX, e.clientY, e.timeStamp), e));
   cv.addEventListener('pointerup', e => act(C.up(gest, e.pointerId, e.clientX, e.clientY, e.timeStamp), e));
   cv.addEventListener('pointercancel', () => C.cancel(gest));
@@ -173,7 +173,8 @@ export function createFixedView({ tap, debug }) {
     if (!view.ok) return;
     calmNow = calm; curPlace = place;
     if (!!place !== wasPlace) { wasPlace = !!place; reclamp(); } // 建設の帯が出る・消える：隠れる高さが変わる
-    if (fling) { const r = C.applyFling(base, cam, fling, Math.min(50, now - flingT), innerWidth, innerHeight, ins); flingT = now; setCam(r.cam); fling = r.done ? null : r.fling; } // 離したあとの慣性
+    if (fling && now - flingT > 120) fling = null; // 画面を離れていて draw が止まっていた：戻った時に滑らせない
+    if (fling) { const r = C.applyFling(base, cam, fling, Math.max(0, Math.min(50, now - flingT)), innerWidth, innerHeight, ins); flingT = now; setCam(r.cam); fling = r.done ? null : r.fling; } // 離したあとの慣性
     if (pop && (calm || popU(now) >= 1)) pop = null;
     const sp = split(list); blds = sp.shown; // 格子の外の建物は描かず、タップも受けない
     if (sp.off !== noteN) { noteN = sp.off; note.textContent = offNote(sp.off); note.hidden = !sp.off; }
