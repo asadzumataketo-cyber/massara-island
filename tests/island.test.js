@@ -114,3 +114,20 @@ test('migrateBlds：試験用の大きな島（26×26 のあちこちに24棟）
   assert.equal(new Set(out.map(b => b.k)).size, 24);
   assert.deepEqual(F.split(out), { shown: out, off: 0 }); // 「島の外の建物」の案内は出ない
 });
+
+// ---- 本番の移行SQL（supabase/migrate_fixed_island.sql。tools/fixed-island-sql.mjs が作る。本番に流すのは人がやる） ----
+test('移行SQL：生成器の出力と同じで、草地の一覧が固定の島と一致し、ボット以外の行の st と ver だけを書き換える', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { toMigrateSql } = await import('../tools/fixed-island-sql.mjs');
+  const sql = toMigrateSql();
+  assert.equal(readFileSync(new URL('../supabase/migrate_fixed_island.sql', import.meta.url), 'utf8'), sql, 'migrate_fixed_island.sql が生成器の出力と違う（node tools/fixed-island-sql.mjs で作り直す）');
+  const g = sql.match(/array\[([0-9, ]+)\]::int\[\]/)[1].split(',').map(Number);
+  assert.deepEqual(g, T.map((ty, k) => ty === 'grass' ? k : -1).filter(k => k >= 0));
+  const upd = sql.split('\n').filter(l => /^update /i.test(l));
+  assert.equal(upd.length, 1);
+  assert.match(upd[0], /set st = pg_temp\.isl_fix_blds\(st\), ver = ver \+ 1/);
+  assert.match(upd[0], /not \(st @> '\{"bot": true\}'::jsonb\)/);
+  const body = sql.split('\n').filter(l => !l.startsWith('--')).join('\n');
+  assert.ok(!/\binsert\b|\bdelete\b|\bdrop\b|\btruncate\b|shield_until|trophies|secret_hash/i.test(body));
+  assert.match(sql, /^begin;$/m); assert.match(sql, /^commit;$/m);
+});

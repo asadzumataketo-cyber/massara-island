@@ -25,6 +25,12 @@ test('読み込み（load）で必ず migrate をかける', () => {
   assert.ok(load.includes('G.migrate('), 'load() の中に G.migrate( がない');
 });
 
+test('読み込み（load）で migrate のあとに migrateBlds をかけ、固定の島の草地へ建物を移す（state で保存される）', () => {
+  const load = code.slice(code.indexOf('async function load('), code.indexOf('async function saveRow('));
+  assert.ok(load.includes('G.migrateBlds('), 'load() の中に G.migrateBlds( がない');
+  assert.ok(load.indexOf('G.migrate(') < load.indexOf('G.migrateBlds('), 'migrate より先に migrateBlds をかけている');
+});
+
 test('st の .army を直接読まない（army( 関数だけを使う）', () => {
   // 島の状態（A・D・st・x.st）の .army だけを禁止する。戦闘の行（bt.army）は別物
   const bad = code.match(/(\b(A|D|st)|\.st)\.army\b/g) || [];
