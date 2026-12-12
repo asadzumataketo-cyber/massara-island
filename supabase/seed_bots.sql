@@ -1,6 +1,6 @@
 -- ボット島30個（試しに遊ぶ版で攻め込む相手）。tools/bots.mjs が作る。直接は編集しない。
 -- 固定の id と on conflict do nothing なので、何回流しても二重にならない（すでにあるボットは変えない）。
--- すでに本番にいるボットを作り直した設計に更新するときは update_bots.sql を使う。
+-- すでに本番にいるボットを作り直した設計に更新するときは update_bots_fixed.sql を使う（これが今の更新用。昔の update_bots.sql は廃止）。
 -- secret_hash は 'bot:' で始まり、sha256 の16進（64字）にはなりえないので、誰もログインできない。
 -- st.bot = true がボットの印。消すときは unseed_bots.sql。
 begin;

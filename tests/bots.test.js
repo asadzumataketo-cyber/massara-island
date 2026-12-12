@@ -1,7 +1,7 @@
 // ボット島（tools/bots.mjs）の検証：数・再現性・rules.js の決まり・power・名前・SQL・戦闘が最後まで走ること
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import * as G from '../rules.js';
@@ -164,7 +164,8 @@ test('SQL：30行・誰もログインできない値・重複しない・st が
   assert.ok(!/\bupdate\b|\bdelete\b|\bdrop\b|\btruncate\b/i.test(sql));
   // 更新用（本番に流す前提：ボットの印のある行だけ、st・power・ver だけを更新する。入れる・消すはしない）
   const up = toUpdateSql(bots);
-  assert.equal(readFileSync(join(root, 'supabase/update_bots.sql'), 'utf8'), up, 'update_bots.sql が生成器の出力と違う');
+  assert.equal(existsSync(join(root, 'supabase/update_bots.sql')), false, '昔の update_bots.sql は廃止（今の更新用は update_bots_fixed.sql だけ）');
+  assert.ok(readFileSync(join(root, 'supabase/update_bots_fixed.sql'), 'utf8').includes(up), 'update_bots_fixed.sql に今の更新の中身が入っていない');
   const upd = up.split('\n').filter(l => /^update isl_players/i.test(l));
   assert.equal(upd.length, 30);
   for (const l of upd) { assert.match(l, /st @> '\{"bot": true\}'::jsonb/); assert.match(l, /ver = ver \+ 1/); assert.match(l, /where id = '/); }
@@ -288,6 +289,7 @@ test('固定の島への更新SQL：update_bots_fixed.sql は生成器の出力�
   const sql = toFixedSql(bots);
   assert.equal(readFileSync(join(root, 'supabase/update_bots_fixed.sql'), 'utf8'), sql, 'update_bots_fixed.sql が生成器の出力と違う（node tools/bots.mjs で作り直す）');
   assert.match(sql, /固定の島/);
+  assert.match(sql, /isl_battles where done = false/); assert.match(sql, /> 78/);
   const rows = sql.split('\n').filter(l => /^update isl_players/i.test(l));
   assert.equal(rows.length, 30);
   for (const l of rows) assert.match(l, /st @> '\{"bot": true\}'::jsonb/);

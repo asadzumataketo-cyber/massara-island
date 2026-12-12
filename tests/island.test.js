@@ -130,4 +130,33 @@ test('移行SQL：生成器の出力と同じで、草地の一覧が固定の�
   const body = sql.split('\n').filter(l => !l.startsWith('--')).join('\n');
   assert.ok(!/\binsert\b|\bdelete\b|\bdrop\b|\btruncate\b|shield_until|trophies|secret_hash/i.test(body));
   assert.match(sql, /^begin;$/m); assert.match(sql, /^commit;$/m);
+  assert.match(sql, /isl_battles where done = false/); assert.match(sql, /> 78/); // 流す前の確かめ
+  const full = JSON.parse(sql.match(/cap_of jsonb := '(\{.*?\})'::jsonb/)[1]); // 資源のマスの上限が rules.js の amt と同じ
+  assert.deepEqual(full, Object.fromEntries(T.map((ty, k) => [k, G.amt({ t: {} }, T, k, 0)]).filter(([, n]) => n > 0).map(([k, n]) => [String(k), n])));
+});
+
+// ---- 差し戻し：切り終えたマスの建物と、昔の島の採取の記録（st.t） ----
+const forestK = T.indexOf('forest'), rockK = T.indexOf('rock');
+test('migrateBlds：切り終えた木・岩のマス（サーバーの build が [0,0] にする所）の建物は正しい置き場所として動かさない', () => {
+  const st = { lv: 3, blds: [{ t: 'hut', k: HOME }, { t: 'house', k: forestK }, { t: 'wall', k: rockK }], t: { [forestK]: [0, 0], [rockK]: [0, 0] } };
+  const out = G.migrateBlds(st);
+  assert.deepEqual(out.blds.map(b => b.k), [HOME, forestK, rockK]);
+  assert.deepEqual(G.migrateBlds(out), out);
+});
+
+test('migrateBlds：まだ木が残る・育ち直すマスの建物は、草地へ動かす', () => {
+  const st = { lv: 3, blds: [{ t: 'hut', k: HOME }, { t: 'house', k: forestK }, { t: 'farm', k: rockK }], t: { [rockK]: [0, 1e15] } };
+  const out = G.migrateBlds(st).blds;
+  assert.equal(T[out[1].k], 'grass'); assert.equal(T[out[2].k], 'grass');
+});
+
+test('migrateBlds：昔の島の採取の記録は、資源でなくなったマスは捨て、資源のマスは新しい上限（木5・岩8・鉱石6）に丸める', () => {
+  const grassK = T.indexOf('grass'), seaK = 0, oreK = T.indexOf('ore');
+  const st = { lv: 3, blds: [{ t: 'hut', k: HOME }], t: { [grassK]: [2, 99], [seaK]: [0, 5], [forestK]: [7, 0], [rockK]: [3, 123], [oreK]: [9, 0] } };
+  const keep = JSON.stringify(st);
+  const out = G.migrateBlds(st);
+  assert.deepEqual(out.t, { [forestK]: [5, 0], [rockK]: [3, 123], [oreK]: [6, 0] });
+  assert.equal(JSON.stringify(st), keep, '元の st は変えない');
+  assert.deepEqual(G.migrateBlds(out), out);
+  assert.deepEqual(G.migrateBlds({ lv: 0, blds: [{ t: 'hut', k: HOME }] }).t, undefined, 't の無い島はそのまま');
 });

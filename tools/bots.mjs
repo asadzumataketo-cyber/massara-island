@@ -204,7 +204,7 @@ export function toSeedSql(bots) {
   return [
     '-- ボット島30個（試しに遊ぶ版で攻め込む相手）。tools/bots.mjs が作る。直接は編集しない。',
     '-- 固定の id と on conflict do nothing なので、何回流しても二重にならない（すでにあるボットは変えない）。',
-    '-- すでに本番にいるボットを作り直した設計に更新するときは update_bots.sql を使う。',
+    '-- すでに本番にいるボットを作り直した設計に更新するときは update_bots_fixed.sql を使う（これが今の更新用。昔の update_bots.sql は廃止）。',
     "-- secret_hash は 'bot:' で始まり、sha256 の16進（64字）にはなりえないので、誰もログインできない。",
     '-- st.bot = true がボットの印。消すときは unseed_bots.sql。',
     'begin;',
@@ -237,6 +237,10 @@ export function toFixedSql(bots) {
   return [
     '-- ボット島30個を、固定の島（島の絵の 13×13。rules.js の ISLE）に合わせて置き直した版に更新する。tools/bots.mjs が作る。直接は編集しない。',
     '-- 新しい rules.js（固定の島）の関数をデプロイしてから流す。古い関数のままだと、ボットの建物が昔の島の形の上に出てしまう。',
+    '-- 今のボット更新用はこのファイルだけ（昔の update_bots.sql は廃止。新しく島を入れるのは seed_bots.sql、消すのは unseed_bots.sql）。',
+    '-- 流す前の確かめ（本番の SQL エディタで、この順に）：',
+    '--   1. 戦闘中の行が無いこと：select count(*) from isl_battles where done = false;  が 0 件のときだけ流す（戦闘中の島の建物を動かすと、戦闘の結果が古い配置に書き戻される）。',
+    '--   2. 建物が草地78マスより多い島が無いこと：select id, jsonb_array_length(st->\'blds\') from isl_players where jsonb_array_length(st->\'blds\') > 78;  が 0 件か確かめる（多い島は、入りきらない建物が絵の外に残る）。',
     toUpdateSql(bots)
   ].join('\n');
 }
@@ -260,8 +264,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const bots = makeBots(seed);
   writeFileSync(join(dir, 'seed_bots.sql'), toSeedSql(bots));
   writeFileSync(join(dir, 'unseed_bots.sql'), toUnseedSql());
-  writeFileSync(join(dir, 'update_bots.sql'), toUpdateSql(bots));
   writeFileSync(join(dir, 'update_bots_fixed.sql'), toFixedSql(bots));
-  console.log('書き出しました：supabase/seed_bots.sql, unseed_bots.sql, update_bots.sql, update_bots_fixed.sql（種 ' + seed + '）');
+  console.log('書き出しました：supabase/seed_bots.sql, unseed_bots.sql, update_bots_fixed.sql（種 ' + seed + '）');
   for (const b of [...bots].sort((a, c) => a.power - c.power)) console.log([b.name.padEnd(10), b.style.padEnd(4), 'lv' + b.st.lv, '総合力' + String(b.power).padStart(4), 'T' + String(b.trophies).padStart(4), '兵' + String(G.army(b.st)).padStart(3), b.st.captain || '-'].join(' '));
 }

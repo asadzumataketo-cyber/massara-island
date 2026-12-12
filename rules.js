@@ -119,11 +119,16 @@ export function migrate(st) {
   for (const b of st.blds) if (b.t === 'barracks' && !b.train) b.train = 'mars';
   return st;
 }
-// 古い島（種ごとに違う形だった頃）の建物を、固定の島の建てられるマス（草地）へ移す。元の st は変えず、新しい st を返す。
-// 草地にあって他と重ならない建物はそのまま。それ以外は並び順に、いちばん近い空いた草地へ（距離が同じなら k の小さい方）。空きが無ければそのまま残す
+// 古い島（種ごとに違う形だった頃）の建物と採取の記録を、固定の島に合わせる。元の st は変えず、新しい st を返す（何度かけても同じ）。
+// 採取の記録 st.t：資源でなくなったマスの記録は捨て、資源のマスは新しい上限（FULL）に丸める。
+// 建物：建てられるマス（草地、またはサーバーの build と同じく切り終えて [0,0] になった木・岩・鉱石のマス）にあって重ならない物はそのまま。
+// それ以外は並び順に、いちばん近い空いた草地へ（距離が同じなら k の小さい方）。空きが無ければそのまま残す
 export function migrateBlds(st) {
   const T = genIsland(), used = new Set(), blds = st.blds.map(b => ({ ...b })), move = [];
-  for (const b of blds) { if (T[b.k] === 'grass' && !used.has(b.k)) used.add(b.k); else move.push(b); }
+  let t = st.t;
+  if (t) { t = {}; for (const k in st.t) { const f = FULL[T[k]]; if (f) t[k] = [Math.min(st.t[k][0], f), st.t[k][1]]; } }
+  const cut = k => FULL[T[k]] && t && t[k] && t[k][0] === 0 && !t[k][1];
+  for (const b of blds) { if ((T[b.k] === 'grass' || cut(b.k)) && !used.has(b.k)) used.add(b.k); else move.push(b); }
   for (const b of move) {
     const x = b.k % N, z = b.k / N | 0; let best = -1, bd = Infinity;
     for (let k = 0; k < N * N; k++) {
@@ -132,7 +137,7 @@ export function migrateBlds(st) {
     }
     if (best >= 0) { b.k = best; used.add(best); }
   }
-  return { ...st, blds };
+  return t ? { ...st, blds, t } : { ...st, blds };
 }
 // 初回ガチャ：隊長を3人から等確率で1人。見習い兵もつく。rnd は乱数関数
 export function firstGacha(st, rnd) {

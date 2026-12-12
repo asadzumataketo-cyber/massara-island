@@ -1,5 +1,9 @@
 -- ボット島30個を、固定の島（島の絵の 13×13。rules.js の ISLE）に合わせて置き直した版に更新する。tools/bots.mjs が作る。直接は編集しない。
 -- 新しい rules.js（固定の島）の関数をデプロイしてから流す。古い関数のままだと、ボットの建物が昔の島の形の上に出てしまう。
+-- 今のボット更新用はこのファイルだけ（昔の update_bots.sql は廃止。新しく島を入れるのは seed_bots.sql、消すのは unseed_bots.sql）。
+-- 流す前の確かめ（本番の SQL エディタで、この順に）：
+--   1. 戦闘中の行が無いこと：select count(*) from isl_battles where done = false;  が 0 件のときだけ流す（戦闘中の島の建物を動かすと、戦闘の結果が古い配置に書き戻される）。
+--   2. 建物が草地78マスより多い島が無いこと：select id, jsonb_array_length(st->'blds') from isl_players where jsonb_array_length(st->'blds') > 78;  が 0 件か確かめる（多い島は、入りきらない建物が絵の外に残る）。
 -- ボット島30個の強さを作り直した版に更新する。tools/bots.mjs が作る。直接は編集しない。本番に流すのは人がやる。
 -- id が一致し、かつ st に {"bot": true} のある行だけを、st（島の中身）・power・ver だけ更新する（本物のプレイヤーには当たらない）。
 -- トロフィー・保護（shield_until）・last_seen・name・secret_hash・戦闘中の印（battle_until）は変えない。
