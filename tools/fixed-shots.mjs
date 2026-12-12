@@ -71,16 +71,21 @@ me.st.blds = JSON.parse(JSON.stringify(OLD));
   await page.touchscreen.tap(mp.x, mp.y - 10); await page.waitForTimeout(600);
   check('移した建物をタップでカードが出る', await page.evaluate(n => !document.getElementById('card').hidden && document.getElementById('card').textContent.includes(n), G.BD[mv.t].n), `（${mv.t} k=${mv.k}）`);
   await page.evaluate(() => document.querySelector('#card .x')?.click()); await page.waitForTimeout(300);
-  // 木・岩・鉱石のマスをタップしても採取しない（模型を描いていないので）
-  // 上の表示・下のメニューに隠れず、手前の建物の絵にもかからない、残りのある木・岩・鉱石のマス
+  // 木のマスをタップすると採取する（gather を送り、木が増え、取れた量と残りが文字で出る）
+  // 上の表示・下のメニューに隠れず、手前の建物の絵にもかからない、残りのある木のマス
   const onScreen = k => { const p = F.toPic(k), q = F.picToScreen(F.fit(390, 844), p.x, p.y); return q.x > 30 && q.x < 360 && q.y > 300 && q.y < 680; };
   const hidden = k => me.st.blds.some(b => F.inGrid(b.k) && Math.abs(F.toPic(b.k).x - F.toPic(k).x) < 120 && F.toPic(b.k).y - F.toPic(k).y > -20 && F.toPic(b.k).y - F.toPic(k).y < 200);
-  const T0 = G.genIsland(me.st.seed), rk = [...Array(G.N * G.N).keys()].find(k => F.inGrid(k) && onScreen(k) && ['forest', 'rock', 'ore'].includes(T0[k]) && G.amt(me.st, T0, k, Date.now()) > 0 && G.isOpen(me.st, k) && !hidden(k));
+  const T0 = G.genIsland(me.st.seed), rk = [...Array(G.N * G.N).keys()].find(k => F.inGrid(k) && onScreen(k) && T0[k] === 'forest' && G.amt(me.st, T0, k, Date.now()) > 0 && G.isOpen(me.st, k) && !hidden(k));
   let gathered = 0; page.on('request', r => { if (r.url().includes('/functions/v1/island') && /"act":"gather"/.test(r.postData() || '')) gathered++; });
-  const rp = await cellXY(page, rk); await page.touchscreen.tap(rp.x, rp.y); await page.waitForTimeout(1500);
-  check('木・岩・鉱石のマスをタップしても採取しない', gathered === 0 && !(await page.evaluate(() => [...document.querySelectorAll('.pop')].some(e => /\+1/.test(e.textContent)))), `（k=${rk} ${T0[rk]}）`);
-  const tt = await page.evaluate(() => document.getElementById('toast').textContent);
-  check('そのマスをタップするとトーストで知らせる', /ひろえません/.test(tt), tt);
+  const w0 = me.st.r.w, a0 = G.amt(me.st, T0, rk, Date.now()), hud0 = await page.evaluate(() => document.getElementById('hw')?.textContent.replace(/,/g, ''));
+  const rp = await cellXY(page, rk); await page.touchscreen.tap(rp.x, rp.y); await page.waitForTimeout(250);
+  const pop = await page.evaluate(() => [...document.querySelectorAll('.pop')].map(e => e.textContent).join(' '));
+  const hudT = await page.evaluate(() => document.getElementById('hw')?.textContent.replace(/,/g, ''));
+  check('木をタップすると、取れた量と残りが文字で出る', pop.includes('+1木') && pop.includes('のこり' + (a0 - 1)), pop);
+  await page.waitForTimeout(1800);
+  check('木をタップすると gather を送り、木が増える（残りが1減る）', gathered >= 1 && me.st.r.w === w0 + 1 && G.amt(me.st, T0, rk, Date.now()) === a0 - 1, `（k=${rk} 送信${gathered} 木 ${w0}→${me.st.r.w}）`);
+  const hud1 = await page.evaluate(() => document.getElementById('hw')?.textContent.replace(/,/g, ''));
+  check('上の表示の木の数も、タップですぐ1増え、返事の後もサーバーの値以上', Number(hudT) >= Number(hud0) + 1 && Number(hud1) >= me.st.r.w, `（${hud0}→${hudT}→${hud1}、サーバー ${me.st.r.w}）`);
   check('画面のエラーなし', errs.length === 0, errs.slice(0, 3).join(' / ')); await ctx.close();
 }
 // 2) 較正用の格子

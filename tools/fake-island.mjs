@@ -23,7 +23,17 @@ let battle = null, forceWin = false;
 export const setWin = w => { forceWin = w; }; // forceWin：勝ちの結果画面を撮るため、撮影の時だけ壊した割合を72%として返す
 export function api(body) {
   const a = body.act;
-  if (a === 'state' || a === 'gather') { me.st = G.migrateBlds(me.st); return view(me); } // 本物のサーバーの load と同じく、昔の島の形の建物を固定の島の草地へ移す
+  if (a === 'gather') { // 木・岩・鉱石だけ、本物のサーバーと同じ決まりで1ずつ取る（釣りは省く）
+    const T = G.genIsland(me.st.seed), now = Date.now(), got = { w: 0, s: 0, f: 0, i: 0 };
+    for (const k of (body.ks || []).slice(0, 20)) {
+      const ty = T[k], r = ty === 'forest' ? 'w' : ty === 'rock' ? 's' : ty === 'ore' ? 'i' : null;
+      if (!r || !G.isOpen(me.st, k) || me.st.blds.some(b => b.k === k)) continue;
+      const n = G.amt(me.st, T, k, now); if (n <= 0 || me.st.r[r] >= G.cap(me.st)) continue;
+      me.st.t[k] = [n - 1, n - 1 <= 0 ? now + G.REGROW_MS[ty] : 0]; me.st.r[r]++; got[r]++;
+    }
+    return { ...view(me), out: { got, miss: 0 } };
+  }
+  if (a === 'state') { me.st = G.migrateBlds(me.st); return view(me); } // 本物のサーバーの load と同じく、昔の島の形の建物を固定の島の草地へ移す
   if (a === 'battle_start') {
     const T = G.genIsland(foe.st.seed), snap = B.snapshot(foe.st, T), army = { troops: { ...me.st.troops }, cap: me.st.captain };
     battle = { snap, seed: 12345, army };

@@ -323,11 +323,10 @@ function tap(e) {
   ui.card.hide();
   const res = ty === 'forest' ? 'w' : ty === 'rock' ? 's' : ty === 'ore' ? 'i' : null;
   if (res) {
-    if (fx()) return toast('ここの木や岩は、いまは ひろえません'); // 固定の絵では木・岩・鉱石の模型を描かないので、見えない所で採取しない
     const a = amtNow(k); if (a <= 0) return toast(ty === 'forest' ? '苗木が育つのを待とう' : '掘りつくした。しばらく待とう');
     if (disp()[res] >= V0.cap) return floatText(k, '倉庫がいっぱい', 1);
     // 先に見た目だけ反映して、まとめてサーバーへ
-    st().t[k] = [a - 1, a - 1 <= 0 ? Date.now() + G.REGROW_MS[ty] : 0]; st().r[res] += 1; refreshNode(k); bump(k); floatText(k, '+1' + G.RES[res]); ui.hud(); queueGather(k); return;
+    st().t[k] = [a - 1, a - 1 <= 0 ? Date.now() + G.REGROW_MS[ty] : 0]; st().r[res] += 1; refreshNode(k); bump(k); floatText(k, '+1' + G.RES[res] + (fx() ? '（のこり' + (a - 1) + '）' : '')); ui.hud(); queueGather(k); return; // 固定の絵は木・岩を描かないので、残りの数を文字で出す
   }
   if (G.fishable(st(), T, k)) { floatText(k, '釣り糸をたらした…'); queueGather(k); }
 }
