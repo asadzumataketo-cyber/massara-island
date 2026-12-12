@@ -1,6 +1,6 @@
 // 固定の絵のホーム画面（標準。?view=3d で今の3D）の撮影と動作確認（本番のサーバーにはつながない。偽のサーバーは tools/fake-island.mjs）。
 // 使い方：node tools/fixed-shots.mjs <出力フォルダ>
-//   390×844 で撮る：今の島のまま（home）・較正用の格子（grid）・目標の絵に近い並べ方（demo）・建物のカード（card）・建設（place-ok / place-ng / built）・横長（844×390）
+//   390×844 で撮る：昔の島の建物を移したところ（home）・較正用の格子（grid）・目標の絵に近い並べ方（demo）・建物のカード（card）・建設（place-ok / place-ng / built）・横長（844×390）
 //   目標の絵と demo を並べた比較画像（compare.png）も作る。確かめた事と画面のエラーを標準出力と log.txt に書く。
 import http from 'node:http';
 import fs from 'node:fs';
@@ -31,7 +31,6 @@ const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable
 const report = []; let bad = 0;
 const log = (...a) => { const s = a.join(' '); console.log(s); report.push(s); };
 const check = (what, ok, extra = '') => { log(ok ? '[OK]' : '[NG]', what, extra); if (!ok) bad++; };
-const blds0 = JSON.parse(JSON.stringify(me.st.blds));
 // 目標の絵の建物の位置をマスに直した並べ方（絵の草地＝マスクの中だけ）
 const DEMO = [{ t: 'hut', k: 351 }, { t: 'barracks', k: 247 }, { t: 'tower', k: 219 }, { t: 'house', k: 402 }, { t: 'house', k: 405 }, { t: 'store', k: 327 }, { t: 'well', k: 353 }, { t: 'lumber', k: 355 }, { t: 'house', k: 373 }, { t: 'farm', k: 401 }, { t: 'fulmen', k: 276 }, { t: 'wall', k: 249 }];
 
@@ -51,32 +50,42 @@ async function open(viewport, q, reduced) {
 // マス k の足元の画面上の位置（fixed.js と同じ式）
 const cellXY = (page, k) => page.evaluate(async k => { const F = await import('/fixed.js'); const p = F.toPic(k), f = F.fit(innerWidth, innerHeight); return { x: p.x * f.s + f.dx, y: p.y * f.s + f.dy }; }, k);
 
-// 1) 今の島のまま
-me.st.blds = JSON.parse(JSON.stringify(blds0));
+// 1) 昔の島（種ごとに形が違う 26×26）に建てていた島：読み込み（偽のサーバーも本物と同じく migrateBlds）で固定の島の草地へ移り、絵の外に建物が出ない
+const OLD = [{ t: 'hut', k: G.HOME }];
+for (let i = 0; OLD.length < 24; i++) OLD.push({ t: ['house', 'farm', 'lumber', 'tower', 'store', 'wall'][i % 6], k: (5 + (i * 7) % 17) * G.N + 4 + (i * 11) % 18 });
+me.st.blds = JSON.parse(JSON.stringify(OLD));
 {
+  const off0 = OLD.filter(b => !F.buildable(b.k)).length;
+  log(`[情報] 昔の島の建物 ${OLD.length} 棟のうち、絵の草地の外にある建物 ${off0} 棟（移し替え前）`);
   const { ctx, page, errs, shot } = await open({ width: 390, height: 844 }, '');
   check('旗なしで固定の絵が標準（#fx が出ている）', await page.evaluate(() => { const c = document.getElementById('fx'); return !!c && getComputedStyle(c).pointerEvents === 'auto'; }));
   await shot('home');
-  const off = blds0.filter(b => !F.inGrid(b.k)).length;
-  log(`[情報] 今の島の建物 ${blds0.length} 棟のうち、絵の格子の外にある建物 ${off} 棟`);
+  const now = me.st.blds;
+  check('読み込みで全部の建物が絵の草地（マスク）へ移る。数は減らない・重ならない', off0 > 0 && now.length === OLD.length && now.every(b => F.buildable(b.k)) && new Set(now.map(b => b.k)).size === now.length, `（${off0} 棟 → ${now.filter(b => !F.buildable(b.k)).length} 棟）`);
+  check('草地にあった建物は動かない', OLD.filter(b => F.buildable(b.k)).every(b => now.some(x => x.k === b.k && x.t === b.t)));
   const note = await page.evaluate(() => { const n = document.getElementById('fxNote'); return n && !n.hidden ? n.textContent : ''; });
-  check('格子の外の建物は描かず、案内を出す', note.includes(`島の外の建物 ${off} 棟`), note);
-  check('データ（st.blds）は変えない', JSON.stringify(me.st.blds) === JSON.stringify(blds0));
-  // 格子の外の建物は押せない（足元を押しても建物のカードが出ない）
-  const ob = blds0.find(b => !F.inGrid(b.k)), op = await cellXY(page, ob.k);
-  if (op.x > 0 && op.x < 390 && op.y > 0 && op.y < 844) { await page.touchscreen.tap(op.x, op.y); await page.waitForTimeout(500); }
-  check('格子の外の建物はタップで選べない', await page.evaluate(() => document.getElementById('card').hidden || !/壊す/.test(document.getElementById('card').textContent)), `（k=${ob.k}）`);
-  await page.evaluate(() => document.querySelector('#card .x')?.click());
-  // 木・岩・鉱石のマスをタップしても採取しない（模型を描いていないので）
-  // 上の表示・下のメニューに隠れず、手前の建物の絵にもかからない、残りのある木・岩・鉱石のマス
+  check('「島の外の建物」の案内は出ない', !/島の外の建物/.test(note), note);
+  // 移した建物をタップするとカードが出る（絵の範囲で選べる）
+  const mid = k => { const q = F.picToScreen(F.fit(390, 844), F.toPic(k).x, F.toPic(k).y); return q.x > 60 && q.x < 330 && q.y > 380 && q.y < 680; }; // 上の表示・下のメニューにかからない所
+  const mv = now.find((b, i) => b.k !== OLD[i].k && b.t !== 'wall' && mid(b.k) && !now.some(x => x !== b && Math.abs(F.toPic(x.k).x - F.toPic(b.k).x) < 60 && F.toPic(x.k).y - F.toPic(b.k).y > 0 && F.toPic(x.k).y - F.toPic(b.k).y < 100)), mp = await cellXY(page, mv.k);
+  await page.touchscreen.tap(mp.x, mp.y - 10); await page.waitForTimeout(600);
+  check('移した建物をタップでカードが出る', await page.evaluate(n => !document.getElementById('card').hidden && document.getElementById('card').textContent.includes(n), G.BD[mv.t].n), `（${mv.t} k=${mv.k}）`);
+  await page.evaluate(() => document.querySelector('#card .x')?.click()); await page.waitForTimeout(300);
+  // 木のマスをタップすると採取する（gather を送り、木が増え、取れた量と残りが文字で出る）
+  // 上の表示・下のメニューに隠れず、手前の建物の絵にもかからない、残りのある木のマス
   const onScreen = k => { const p = F.toPic(k), q = F.picToScreen(F.fit(390, 844), p.x, p.y); return q.x > 30 && q.x < 360 && q.y > 300 && q.y < 680; };
   const hidden = k => me.st.blds.some(b => F.inGrid(b.k) && Math.abs(F.toPic(b.k).x - F.toPic(k).x) < 120 && F.toPic(b.k).y - F.toPic(k).y > -20 && F.toPic(b.k).y - F.toPic(k).y < 200);
-  const T0 = G.genIsland(me.st.seed), rk = [...Array(G.N * G.N).keys()].find(k => F.inGrid(k) && onScreen(k) && ['forest', 'rock', 'ore'].includes(T0[k]) && G.amt(me.st, T0, k, Date.now()) > 0 && G.isOpen(me.st, k) && !hidden(k));
+  const T0 = G.genIsland(me.st.seed), rk = [...Array(G.N * G.N).keys()].find(k => F.inGrid(k) && onScreen(k) && T0[k] === 'forest' && G.amt(me.st, T0, k, Date.now()) > 0 && G.isOpen(me.st, k) && !hidden(k));
   let gathered = 0; page.on('request', r => { if (r.url().includes('/functions/v1/island') && /"act":"gather"/.test(r.postData() || '')) gathered++; });
-  const rp = await cellXY(page, rk); await page.touchscreen.tap(rp.x, rp.y); await page.waitForTimeout(1500);
-  check('木・岩・鉱石のマスをタップしても採取しない', gathered === 0 && !(await page.evaluate(() => [...document.querySelectorAll('.pop')].some(e => /\+1/.test(e.textContent)))), `（k=${rk} ${T0[rk]}）`);
-  const tt = await page.evaluate(() => document.getElementById('toast').textContent);
-  check('そのマスをタップするとトーストで知らせる', /ひろえません/.test(tt), tt);
+  const w0 = me.st.r.w, a0 = G.amt(me.st, T0, rk, Date.now()), hud0 = await page.evaluate(() => document.getElementById('hw')?.textContent.replace(/,/g, ''));
+  const rp = await cellXY(page, rk); await page.touchscreen.tap(rp.x, rp.y); await page.waitForTimeout(250);
+  const pop = await page.evaluate(() => [...document.querySelectorAll('.pop')].map(e => e.textContent).join(' '));
+  const hudT = await page.evaluate(() => document.getElementById('hw')?.textContent.replace(/,/g, ''));
+  check('木をタップすると、取れた量と残りが文字で出る', pop.includes('+1木') && pop.includes('のこり' + (a0 - 1)), pop);
+  await page.waitForTimeout(1800);
+  check('木をタップすると gather を送り、木が増える（残りが1減る）', gathered >= 1 && me.st.r.w === w0 + 1 && G.amt(me.st, T0, rk, Date.now()) === a0 - 1, `（k=${rk} 送信${gathered} 木 ${w0}→${me.st.r.w}）`);
+  const hud1 = await page.evaluate(() => document.getElementById('hw')?.textContent.replace(/,/g, ''));
+  check('上の表示の木の数も、タップですぐ1増え、返事の後もサーバーの値以上', Number(hudT) >= Number(hud0) + 1 && Number(hud1) >= me.st.r.w, `（${hud0}→${hudT}→${hud1}、サーバー ${me.st.r.w}）`);
   check('画面のエラーなし', errs.length === 0, errs.slice(0, 3).join(' / ')); await ctx.close();
 }
 // 2) 較正用の格子
@@ -97,7 +106,7 @@ me.st.blds = JSON.parse(JSON.stringify(DEMO));
   // 建設：メニュー → 家 → マスクの外（海）をタップすると置けない、草地のマスなら置ける → 置く
   await page.click('[data-go="build"]'); await page.waitForTimeout(700);
   await page.click('[data-act="pick"][data-v="house"]'); await page.waitForTimeout(500);
-  const sea = await cellXY(page, 351 - 6 * 26 - 6); await page.touchscreen.tap(sea.x, sea.y); await page.waitForTimeout(300); // 格子の左上の角（海）
+  const sea = await cellXY(page, 351 - 5 * 26 - 6); await page.touchscreen.tap(sea.x, sea.y); await page.waitForTimeout(300); // 格子の左上の浜（海。rules.js の ISLE の S）
   check('マスクの外は置けない', await page.evaluate(() => document.getElementById('pbGo').disabled), await page.evaluate(() => document.getElementById('pbHint').textContent));
   await shot('place-ng');
   // 置く場所：絵の草地（マスク）で、ルールでも置けるマスのうち島の真ん中に近いもの（見えない3Dの地形の木・岩のマスはルールで置けない）

@@ -6,6 +6,7 @@ import { writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import * as G from '../rules.js';
+import { DEF_MAX } from '../battle.js';
 
 export const SEED = 20261204;
 const BASE_MS = Date.UTC(2026, 11, 4); // st.last の既定値（SQL では流した時刻に差し替える）
@@ -23,20 +24,22 @@ const BANDS = [['新米', 4, .0, .1], ['序盤', 6, .1, .3], ['中堅', 11, .3, 
 // 守りの基準（強さ s の関数）。どの癖でも強い島ほど守りが固い。癖は兵・スペクラ・ムールスの配分を変えるだけ。
 // 守備兵は DEF_MAX（30）までしか出ないので、強い島は兵の数よりスペクラ（撃つ）とムールス（進路をふさぐ）で固める。
 const DEF = {
-  troops: s => 3 + 62 * s ** 1.8,                    // 兵（兵舎のある島だけ。30を超えた分は見かけの総合力にだけ効く）
-  tower: s => 10 * clamp((s - .25) / .6, 0, 1),     // スペクラ：s=.25 から増え始め、s=.85 で10
+  troops: s => 3 + 62 * s ** 2.6,                    // 兵（兵舎のある島だけ。30を超えた分は見かけの総合力にだけ効く）
+  tower: s => 10 * clamp((s - .35) / .5, 0, 1),     // スペクラ：s=.35 から増え始め、s=.85 で10
   wall: s => 22 * clamp((s - .2) / .7, 0, 1)        // ムールス：s=.2 から増え始め、s=.9 で22
 };
 // 癖ごとの設定。w は余った枠に建てる建物の重み。army・tower・wall は守りの基準に掛ける倍率、wall0 は弱い島にもある城壁の数
 const STYLES = {
   mur: { w: { tower: 4, store: 1.5, well: 1, lumber: 1, quarry: 2, house: 1, farm: .5, hideout: .5, barracks: 1, mine: .5, fulmen: .3 }, army: .9, tower: 1.25, wall: 1.35, wall0: 2 },
-  eco: { w: { lumber: 4, quarry: 3, farm: 3, fisher: 2, store: 3, mine: 2, house: 2, well: 1, tower: .5, barracks: .5 }, army: .85, tower: .85, wall: .75, wall0: 0 },
+  eco: { w: { lumber: 4, quarry: 3, farm: 3, fisher: 2, store: 3, mine: 2, house: 2, well: 1, tower: .5, barracks: .5 }, army: .75, tower: .85, wall: .75, wall0: 0 },
   army: { w: { barracks: 5, mine: 2, fulmen: 2, farm: 2.5, store: 1.5, lumber: 1.5, quarry: 1.5, tower: 1, house: 1.5 }, army: 1.3, tower: .9, wall: .75, wall0: 0 },
   mix: { w: { house: 1, lumber: 1, quarry: 1, farm: 1, fisher: 1, store: 1, well: 1, tower: 1, hideout: 1, mine: 1, barracks: 1, fulmen: 1 }, army: 1, tower: 1, wall: 1, wall0: 1 }
 };
 const STYLE_POOL = [...Array(8).fill('mur'), ...Array(7).fill('eco'), ...Array(8).fill('army'), ...Array(7).fill('mix')];
 const CAP_POOL = [...Array(8).fill('jupiter'), ...Array(8).fill('neptune'), ...Array(7).fill('hayabusa'), ...Array(7).fill(null)];
 
+// 小屋のまわりで空けておく半径（タイル）。固定の島は小さいので、小屋の8近傍だけ空ける
+const KEEP_R = 1.5;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 // ---- 島を1つ作る ----
@@ -44,11 +47,18 @@ function buildIsland({ R, name, seed, s, style, captain, wins }) {
   const ri = (a, b) => a + Math.floor(R() * (b - a + 1));
   const T = G.genIsland(seed), st = G.newState(seed, name), cfg = STYLES[style];
   st.last = BASE_MS;
-  // 小屋のまわり（半径3.6タイル）は空けておく。battle.js の守備兵は建物を通れない探索で出てくるので、
+  // 小屋のまわり（半径 KEEP_R）は空けておく。battle.js の守備兵は建物を通れない探索で出てくるので、
   // ふさぐと一部（小屋の4方向が全部ふさがると全員）が出てこない
-  const keep = new Set(); for (let k = 0; k < G.N * G.N; k++) if (Math.hypot(k % G.N - G.HOME % G.N, (k / G.N | 0) - (G.HOME / G.N | 0)) <= 3.6) keep.add(k);
+  const keep = new Set(); for (let k = 0; k < G.N * G.N; k++) if (Math.hypot(k % G.N - G.HOME % G.N, (k / G.N | 0) - (G.HOME / G.N | 0)) <= KEEP_R) keep.add(k);
   const free = k => T[k] === 'grass' && G.isOpen(st, k) && !keep.has(k) && !st.blds.some(b => b.k === k);
   const freeTiles = () => { const r = []; for (let k = 0; k < G.N * G.N; k++) if (free(k)) r.push(k); return r; };
+  // k に建てても、小屋から歩いて行ける空いた陸が DEF_MAX マス残るか（battle.js の守備兵は小屋から建物を通らずに広がって出てくる）
+  const reach = k => {
+    const used = new Set(st.blds.map(b => b.k)); used.add(k);
+    const seen = new Set([G.HOME]), q = [G.HOME];
+    for (let h = 0; h < q.length && seen.size <= DEF_MAX; h++) for (const j of G.nb(q[h])) if (!seen.has(j) && G.isLand(T[j]) && !used.has(j)) { seen.add(j); q.push(j); }
+    return seen.size > DEF_MAX;
+  };
   const spread = style === 'mix' ? 4 : R() < .5 ? 1 : 3.5; // 小さいほど中心に固まる
 
   // 素材は遊んでいるうちに集めたものとして、足りない分だけ足して払う。上限を超える費用は払えない
@@ -63,9 +73,9 @@ function buildIsland({ R, name, seed, s, style, captain, wins }) {
   };
   const tileFor = t => { // 近いところに寄せつつ、癖の「ばらけ」で揺らす
     let c = freeTiles(); if (G.BD[t].shore) c = c.filter(k => G.nb(k).some(j => !G.isLand(T[j])));
-    if (!c.length) return -1;
     const sc = k => G.dist(k) + R() * spread;
-    return c.reduce((best, k) => (best < 0 || sc(k) < sc(best) ? k : best), -1);
+    while (c.length) { const k = c.reduce((best, k) => (best < 0 || sc(k) < sc(best) ? k : best), -1); if (reach(k)) return k; c = c.filter(x => x !== k); }
+    return -1;
   };
   const store = () => { const k = tileFor('store'); if (k >= 0) place('store', k); return k >= 0; };
   const expand = () => {
@@ -119,7 +129,7 @@ function buildIsland({ R, name, seed, s, style, captain, wins }) {
   const nWall = Math.round(cfg.wall0 * (s < .3 ? 1 : 0) + DEF.wall(s) * cfg.wall * (.8 + .4 * R()));
   let last = -1;
   for (let i = 0; i < nWall; i++) {
-    const c = freeTiles().filter(k => G.dist(k) >= 3.5); if (!c.length) break;
+    const c = freeTiles().filter(k => G.dist(k) >= 3.5 && reach(k)); if (!c.length) break;
     const near = last >= 0 && R() < .75 ? c.filter(k => G.nb(last).includes(k)) : [];
     const pool = near.length ? near : c;
     const edge = pool.reduce((best, k) => (best < 0 || G.dist(k) + R() * 2 > G.dist(best) + R() * 2 ? k : best), -1);
@@ -194,7 +204,7 @@ export function toSeedSql(bots) {
   return [
     '-- ボット島30個（試しに遊ぶ版で攻め込む相手）。tools/bots.mjs が作る。直接は編集しない。',
     '-- 固定の id と on conflict do nothing なので、何回流しても二重にならない（すでにあるボットは変えない）。',
-    '-- すでに本番にいるボットを作り直した設計に更新するときは update_bots.sql を使う。',
+    '-- すでに本番にいるボットを作り直した設計に更新するときは update_bots_fixed.sql を使う（これが今の更新用。昔の update_bots.sql は廃止）。',
     "-- secret_hash は 'bot:' で始まり、sha256 の16進（64字）にはなりえないので、誰もログインできない。",
     '-- st.bot = true がボットの印。消すときは unseed_bots.sql。',
     'begin;',
@@ -222,6 +232,18 @@ export function toUpdateSql(bots) {
     ''
   ].join('\n');
 }
+// 固定の島（rules.js の ISLE）に移す時の更新用。中身は toUpdateSql と同じ（ボットの建物を固定の島の草地に置き直した版）。本番に流すのは人がやる
+export function toFixedSql(bots) {
+  return [
+    '-- ボット島30個を、固定の島（島の絵の 13×13。rules.js の ISLE）に合わせて置き直した版に更新する。tools/bots.mjs が作る。直接は編集しない。',
+    '-- 新しい rules.js（固定の島）の関数をデプロイしてから流す。古い関数のままだと、ボットの建物が昔の島の形の上に出てしまう。',
+    '-- 今のボット更新用はこのファイルだけ（昔の update_bots.sql は廃止。新しく島を入れるのは seed_bots.sql、消すのは unseed_bots.sql）。',
+    '-- 流す前の確かめ（本番の SQL エディタで、この順に）：',
+    '--   1. 戦闘中の行が無いこと：select count(*) from isl_battles where done = false;  が 0 件のときだけ流す（戦闘中の島の建物を動かすと、戦闘の結果が古い配置に書き戻される）。',
+    '--   2. 建物が草地78マスより多い島が無いこと：select id, jsonb_array_length(st->\'blds\') from isl_players where jsonb_array_length(st->\'blds\') > 78;  が 0 件か確かめる（多い島は、入りきらない建物が絵の外に残る）。',
+    toUpdateSql(bots)
+  ].join('\n');
+}
 export function toUnseedSql() {
   const bots = "(select id from isl_players where st @> '{\"bot\": true}'::jsonb)";
   return [
@@ -242,7 +264,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const bots = makeBots(seed);
   writeFileSync(join(dir, 'seed_bots.sql'), toSeedSql(bots));
   writeFileSync(join(dir, 'unseed_bots.sql'), toUnseedSql());
-  writeFileSync(join(dir, 'update_bots.sql'), toUpdateSql(bots));
-  console.log('書き出しました：supabase/seed_bots.sql, unseed_bots.sql, update_bots.sql（種 ' + seed + '）');
+  writeFileSync(join(dir, 'update_bots_fixed.sql'), toFixedSql(bots));
+  console.log('書き出しました：supabase/seed_bots.sql, unseed_bots.sql, update_bots_fixed.sql（種 ' + seed + '）');
   for (const b of [...bots].sort((a, c) => a.power - c.power)) console.log([b.name.padEnd(10), b.style.padEnd(4), 'lv' + b.st.lv, '総合力' + String(b.power).padStart(4), 'T' + String(b.trophies).padStart(4), '兵' + String(G.army(b.st)).padStart(3), b.st.captain || '-'].join(' '));
 }

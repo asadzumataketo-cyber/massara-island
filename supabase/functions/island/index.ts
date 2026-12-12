@@ -20,6 +20,7 @@ async function load(id: string): Promise<Row> {
   const { data, error } = await sb.from('isl_players').select('id,name,st,ver,trophies,shield_until,battle_until,secret_hash').eq('id', id).maybeSingle();
   if (error) throw error; if (!data) fail('プレイヤーが見つかりません');
   G.migrate((data as Row).st); // 古い保存データ（army など）を今の形に
+  (data as Row).st = G.migrateBlds((data as Row).st); // 昔の島の形の建物を、固定の島の建てられる草地へ移す（何度かけても同じ。保存は state などの書き込みで）
   return data as Row;
 }
 async function saveRow(row: Row, extra: Record<string, unknown> = {}) {

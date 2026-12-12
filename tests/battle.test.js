@@ -5,10 +5,11 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { genIsland, N, HOME, isLand, nb } from '../rules.js';
+import { oldIsland } from './old-island.js';
 import { UNIT, DEFS, snapshot, createBattle, canDeploy, command, step, isOver, run, summary, canExt, BATTLE_TICKS, SCOUT_TICKS, EXT_TICKS } from '../battle.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const T = genIsland(42);
+const T = oldIsland(42); // 手作りの配置の座標は昔の島（種42）の形に合わせてある。固定の島での戦闘は最後のテスト
 const K = (x, z) => z * N + x;
 
 // 小さな手作りの島：小屋・見張り台1・城壁2・家1
@@ -418,4 +419,27 @@ test('画面式の進め方（コマごとに command→時計0で canExt→ext�
   assert.equal(JSON.stringify(r.units), JSON.stringify(b.units));
   assert.equal(JSON.stringify(r.blds), JSON.stringify(b.blds));
   assert.deepEqual(summary(r), summary(b));
+});
+
+// ---- 固定の島（全員同じ形）での戦闘 ----
+test('固定の島：岸に兵を置け、守備兵が出て、普通の攻めが最後まで走って建物が壊れる', () => {
+  const F = genIsland(1), at = (c, r) => (HOME / N - 6 + r | 0) * N + HOME % N - 6 + c; // 絵の格子の列・行 → k
+  const def = { blds: [{ t: 'hut', k: HOME }, { t: 'house', k: at(7, 7) }, { t: 'tower', k: at(9, 6) }, { t: 'wall', k: at(4, 8) }, { t: 'farm', k: at(8, 11) }], troops: { mars: 6, diana: 2, inf: 2 } };
+  for (const o of def.blds) assert.equal(F[o.k], 'grass', o.t);
+  const snap = snapshot(def, F), b0 = createBattle(snap, 3, army());
+  const where = u => { let n = 0; for (let k = 0; k < N * N; k++) if (canDeploy(b0, u, k)) n++; return n; };
+  assert.ok(where('mars') >= 20, '陸の兵を置ける岸 ' + where('mars'));
+  assert.ok(where('neptune') >= 20, '海の隊長を置ける海 ' + where('neptune'));
+  assert.equal(where('hayabusa'), F.filter(isLand).length, '空の隊長は陸ならどこでも');
+  assert.equal(b0.units.filter(u => u.side === 'def').length, 10, '守備兵が全員出る');
+  const cmds = [];
+  spots(b0, 'mars', HOME, 10).forEach((k, i) => cmds.push({ c: i, a: 'put', u: 'mars', k }));
+  spots(b0, 'diana', HOME, 6).forEach((k, i) => cmds.push({ c: 20 + i, a: 'put', u: 'diana', k }));
+  spots(b0, 'inf', HOME, 6).forEach((k, i) => cmds.push({ c: 30 + i, a: 'put', u: 'inf', k }));
+  cmds.push({ c: 40, a: 'put', u: 'jupiter', k: spots(b0, 'jupiter', HOME, 1)[0] });
+  assert.equal(cmds.length, 23);
+  const b = run(snap, 3, army(), cmds), s = summary(b);
+  assert.ok(isOver(b));
+  assert.ok(s.pct > 0, '何も壊れない ' + s.pct);
+  assert.equal(JSON.stringify(summary(run(snap, 3, army(), cmds))), JSON.stringify(s), '毎回同じ');
 });

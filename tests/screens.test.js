@@ -186,7 +186,7 @@ test('置ける場所：霧の外・水・建物の上・木が残る所・水�
   assert.deepEqual(S.canPlace(st, T, grass, 'house', NOW), { ok: true, why: '' });
   assert.equal(S.canPlace(st, T, HOME, 'house', NOW).why, 'もう建物があります');
   assert.equal(S.canPlace(st, T, find(k => T[k] === 'grass' && !isOpen(st, k)), 'house', NOW).why, '霧の中には建てられません');
-  assert.equal(S.canPlace(st, T, find(k => T[k] === 'water'), 'house', NOW).why, '水の上には建てられません');
+  assert.equal(S.canPlace(st, T, find(k => T[k] === 'water' && isOpen(st, k)), 'house', NOW).why, '水の上には建てられません');
   assert.equal(S.canPlace(st, T, find(k => T[k] === 'forest' && isOpen(st, k)), 'house', NOW).why, '木を全部切ってから建てよう');
   const inland = find(k => T[k] === 'grass' && isOpen(st, k) && k !== HOME && [k - 1, k + 1, k - N, k + N].every(j => T[j] !== 'sea' && T[j] !== 'water'));
   assert.equal(S.canPlace(st, T, inland, 'fisher', NOW).why, '水辺のとなりに建てよう');
