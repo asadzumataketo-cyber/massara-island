@@ -18,7 +18,8 @@ export const BD = {
   fulmen:   { n: 'フルメン', d: '戦いに使うエネルギーを作る', cost: { w: 20, s: 20, i: 5 }, energy: 1 },
   onsen:    { n: '温泉', d: '掘ったら湧いた。家出しなくなる', cost: {}, hide: 1, happy: 1 }
 };
-export const LV = [{ r: 5.6 }, { r: 7.8, c: { w: 30, s: 20, f: 10 } }, { r: 10, c: { w: 80, s: 60, f: 40 } }, { r: 13, c: { w: 150, s: 120, f: 80, i: 15 } }];
+// 開拓レベルごとの開放範囲 r：島の絵の中心（HOME）からの距離。Lv1 は真ん中の草地20マス、最後は絵の草地すべて
+export const LV = [{ r: 3 }, { r: 4.5, c: { w: 30, s: 20, f: 10 } }, { r: 6.1, c: { w: 80, s: 60, f: 40 } }, { r: 8, c: { w: 150, s: 120, f: 80, i: 15 } }];
 export const EAT = 0.4;            // 村人1人の食料/分
 export const OFFLINE_MAX = 8 * 60; // 留守中に進む最大分数
 export const NEW_SHIELD_MIN = 120; // 新規プレイヤーの保護（分）
@@ -50,31 +51,34 @@ export function rng(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = 
 const FULL = { forest: 5, rock: 8, ore: 6 };
 export const REGROW_MS = { forest: 45e3, rock: 90e3, ore: 150e3 };
 
-export function genIsland(seed) {
-  const R = rng(seed), o = [R() * 9, R() * 9, R() * 9, R() * 9];
-  const nz = (x, z) => Math.sin(x * .55 + o[0]) * Math.cos(z * .5 + o[1]) + Math.sin((x - z) * .33 + o[2]) * .6 + Math.cos((x + z) * .8 + o[3]) * .3;
-  const t = [], px = C0 + 3, pz = C0 - 2.5;
-  for (let k = 0; k < N * N; k++) {
-    const x = k % N, z = k / N | 0, dx = x - C0, dz = z - C0, d = Math.hypot(dx, dz), a = Math.atan2(dz, dx);
-    const edge = 11.3 + Math.sin(a * 3 + o[0]) * 1.1 + Math.cos(a * 5 + o[1]) * .7;
-    let ty = 'sea';
-    if (d < edge) {
-      ty = 'grass'; const n = nz(x, z);
-      if (Math.hypot(x - px, z - pz) < 1.6) ty = 'water';
-      else if (d < 2.2) { }
-      else if (n > .55) ty = 'forest';
-      else if (n < -.85) ty = d > 8 ? 'ore' : 'rock';
-      else if (R() < .06) ty = 'forest';
-      else if (R() < .035) ty = d > 8.5 && R() < .5 ? 'ore' : 'rock';
-    }
-    t.push(ty);
-  }
-  [[2, 2, 'forest'], [3, 1, 'forest'], [-3, 2, 'forest'], [-2, -3, 'rock'], [1, -3, 'rock']].forEach(([x, z, ty]) => { t[Math.round(C0 + z) * N + Math.round(C0 + x)] = ty; });
-  t[Math.round(C0) * N + Math.round(C0)] = 'grass';
+// 固定の島（全員同じ形）：島の絵（assets/base/island_empty.jpg）の格子 13×13 を、HOME を真ん中にして置く。格子の外はすべて海。
+// 1文字1マス（行＝Z、列＝X）。# 草地（建てられる。fixed.js のマスクもここから作る） F 絵の木 R 絵の岩 O 絵の金の鉱石 W 池 S 崖・浜・絵の外
+export const ISLE = {
+  cols: 13, rows: 13,
+  map: [
+    'FFFR##O#SSSSS',
+    'SFF######SSSS',
+    'FRR#W#####SSS',
+    'FR#WWW#####SS',
+    'FR#WWWF####FS',
+    'RR#WWW#####FF',
+    'FF###########',
+    'FF##########R',
+    'SFF#######FFR',
+    'SSF##F#F##FF#',
+    'SSSFFFFFFF###',
+    'SSSSFFF######',
+    'SSSSSSS###SSS'
+  ]
+};
+const ISLE_TY = { '#': 'grass', F: 'forest', R: 'rock', O: 'ore', W: 'water', S: 'sea' };
+export function genIsland(seed) { // seed は昔の島（種ごとに違う形）の名残。今は使わない
+  const t = new Array(N * N).fill('sea'), h = Math.round(C0), x0 = h - (ISLE.cols >> 1), z0 = h - (ISLE.rows >> 1);
+  ISLE.map.forEach((row, r) => { for (let c = 0; c < ISLE.cols; c++) t[(z0 + r) * N + x0 + c] = ISLE_TY[row[c]]; });
   return t;
 }
 export const HOME = Math.round(C0) * N + Math.round(C0);
-export const dist = k => Math.hypot(k % N - C0, (k / N | 0) - C0);
+export const dist = k => Math.hypot(k % N - HOME % N, (k / N | 0) - (HOME / N | 0)); // HOME（絵の中心）からの距離
 export const isOpen = (st, k) => dist(k) < LV[st.lv].r;
 export const nb = k => { const x = k % N, z = k / N | 0, r = []; for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const X = x + a, Z = z + b; if (X >= 0 && Z >= 0 && X < N && Z < N) r.push(Z * N + X); } return r; };
 export const isLand = ty => ty !== 'sea' && ty !== 'water';
@@ -114,6 +118,26 @@ export function migrate(st) {
   if (st.c === undefined) st.c = 0;
   for (const b of st.blds) if (b.t === 'barracks' && !b.train) b.train = 'mars';
   return st;
+}
+// 古い島（種ごとに違う形だった頃）の建物と採取の記録を、固定の島に合わせる。元の st は変えず、新しい st を返す（何度かけても同じ）。
+// 採取の記録 st.t：資源でなくなったマスの記録は捨て、資源のマスは新しい上限（FULL）に丸める。
+// 建物：建てられるマス（草地、またはサーバーの build と同じく切り終えて [0,0] になった木・岩・鉱石のマス）にあって重ならない物はそのまま。
+// それ以外は並び順に、いちばん近い空いた草地へ（距離が同じなら k の小さい方）。空きが無ければそのまま残す
+export function migrateBlds(st) {
+  const T = genIsland(), used = new Set(), blds = st.blds.map(b => ({ ...b })), move = [];
+  let t = st.t;
+  if (t) { t = {}; for (const k in st.t) { const f = FULL[T[k]]; if (f) t[k] = [Math.min(st.t[k][0], f), st.t[k][1]]; } }
+  const cut = k => FULL[T[k]] && t && t[k] && t[k][0] === 0 && !t[k][1];
+  for (const b of blds) { if ((T[b.k] === 'grass' || cut(b.k)) && !used.has(b.k)) used.add(b.k); else move.push(b); }
+  for (const b of move) {
+    const x = b.k % N, z = b.k / N | 0; let best = -1, bd = Infinity;
+    for (let k = 0; k < N * N; k++) {
+      if (T[k] !== 'grass' || used.has(k)) continue;
+      const d = (k % N - x) ** 2 + ((k / N | 0) - z) ** 2; if (d < bd) { bd = d; best = k; }
+    }
+    if (best >= 0) { b.k = best; used.add(best); }
+  }
+  return t ? { ...st, blds, t } : { ...st, blds };
 }
 // 初回ガチャ：隊長を3人から等確率で1人。見習い兵もつく。rnd は乱数関数
 export function firstGacha(st, rnd) {
