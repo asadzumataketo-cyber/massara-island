@@ -355,3 +355,33 @@ test('ui.js：追加召喚は gacha に rid を付けて送り、隊長の選択
   assert.match(ui, /ctx\.call\('gacha', \{ rid: crypto\.randomUUID\(\)/);
   assert.match(ui, /ctx\.call\('setcaptain', \{ k \}\)/);
 });
+
+// ---- 戦闘結果の当て直し（保存競合で読み直した最新の行へ、差分だけを足す） ----
+test('applyAttackerDelta：その間の召喚（素材・兵・隊長・アウルム）が戦闘の差分で消えない', () => {
+  const a = ready({ c: 500 }); a.r = { w: 10, s: 10, f: 10, i: 0, e: 30 }; a.troops = { mars: 3, diana: 0, inf: 0 };
+  const s0 = G.attackerSnap(a);
+  // 戦闘：木+8略奪、エネルギー-10（延長）、兵 mars -1、隊長ダウン、勝ち
+  a.r.w += 8; a.r.e -= 10; a.troops.mars -= 1; a.capRest = 999; a.wins = 1;
+  const s1 = G.attackerSnap(a);
+  // 競合の間に別の保存（召喚で石+15、ペデス+1、隊長加入、アウルム-100）が入った最新の行
+  const latest = ready({ c: 400, owned: ['jupiter', 'neptune'], pity: 3 }); latest.r = { w: 10, s: 25, f: 10, i: 0, e: 30 };
+  latest.troops = { mars: 3, diana: 0, inf: 1 };
+  G.applyAttackerDelta(latest, s0, s1);
+  assert.deepEqual(latest.r, { w: 18, s: 25, f: 10, i: 0, e: 20 });
+  assert.deepEqual(latest.troops, { mars: 2, diana: 0, inf: 1 });
+  assert.equal(latest.capRest, 999); assert.equal(latest.wins, 1);
+  assert.equal(latest.c, 400); assert.deepEqual(latest.owned, ['jupiter', 'neptune']); assert.equal(latest.pity, 3);
+});
+test('applyAttackerDelta：変わらなかった項目は最新のまま・マイナスにならず・素材は上限を超えない', () => {
+  const s = ready(); s.r = { w: 0, s: 0, f: 0, i: 0, e: 0 }; const s0 = G.attackerSnap(s);
+  s.r.w = G.cap(s); s.troops.mars -= 3; const s1 = G.attackerSnap(s);
+  const latest = ready({ capRest: 77 }); latest.r = { w: 10, s: 5, f: 0, i: 0, e: 0 }; latest.troops.mars = 1;
+  G.applyAttackerDelta(latest, s0, s1);
+  assert.equal(latest.r.w, G.cap(latest)); assert.equal(latest.r.s, 5);
+  assert.equal(latest.troops.mars, 0); assert.equal(latest.capRest, 77);
+});
+test('index.ts：finishBattle の競合時の再保存は丸ごと上書きせず、差分を当て直す', () => {
+  const f = src.slice(src.indexOf('async function finishBattle('), src.indexOf('async function sweepExpired('));
+  assert.ok(!/Object\.assign\(st, \{ r: A\.r/.test(f), '丸ごと上書きが残っている');
+  assert.ok(f.includes('G.attackerSnap(') && f.includes('G.applyAttackerDelta('));
+});

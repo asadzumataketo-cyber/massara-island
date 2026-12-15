@@ -212,9 +212,11 @@ async function finishBattle(bt: BRow, cmds: unknown) {
       G.settle(a.st, T(a.st.seed), now, Math.random); G.settle(d.st, T(d.st.seed), now, Math.random);
       let sum = full;
       if (sum.ext && !G.can(a.st, { e: G.ENERGY.ext })) sum = noExt || (noExt = B.summary(B.run(bt.snap, bt.seed, bt.army, list.filter((c: any) => !c || c.a !== 'ext'))));
+      const snap0 = G.attackerSnap(a.st); // 戦闘の前（競合時に差分だけを当て直すため）
       if (sum.ext) G.pay(a.st, { e: G.ENERGY.ext }); // 締め切り後の増援（延長）の費用
       const r = B.applyResult(a.st, d.st, sum, Math.random, now, a.name);
       a.trophies = Math.max(0, a.trophies + r.trophies.att); d.trophies = Math.max(0, d.trophies + r.trophies.def);
+      const snap1 = G.attackerSnap(a.st); // 戦闘の後（目標の報酬・日次ボーナスは含めない。当て直しの側で付け直す）
       if (G.battleUsed(sum.used)) G.claimDaily(a.st, 'b', now); // その日の最初の戦闘完了ボーナス（兵か隊長を出した戦闘だけ。勝敗不問）
       G.checkGoals(a.st);
       const result = { pct: sum.pct, loot: r.loot, burnt: r.burnt, lost: sum.lost, trophies: r.trophies, ext: sum.ext };
@@ -233,10 +235,11 @@ async function finishBattle(bt: BRow, cmds: unknown) {
       }
       if (!saved) fail('結果の保存に失敗しました。もう一度どうぞ');
       if (!await saveRow(a)) { // まれな競合：相手側は確定済みなので自分側だけ反映し直す
-        const A = a.st;
+        // 競合時は、戦闘で変わった分（snap0→snap1）だけを読み直した最新の行に足す。丸ごと上書きすると、その間の召喚などが消える
         await retrySave(bt.attacker, now, {}, (st, row) => {
-          Object.assign(st, { r: A.r, troops: A.troops, capRest: A.capRest, wins: A.wins });
-          if (G.battleUsed(sum.used)) G.claimDaily(st, 'b', now); // アウルムは上書きせず、受取済みでなければ付け直す（その間の召喚の消費を巻き戻さない）
+          G.applyAttackerDelta(st, snap0, snap1);
+          if (G.battleUsed(sum.used)) G.claimDaily(st, 'b', now); // 受取済みでなければ付け直す
+          G.checkGoals(st);
           row.trophies = a.trophies;
         });
       }

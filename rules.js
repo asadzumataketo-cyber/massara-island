@@ -204,6 +204,20 @@ export function gachaPull(st, rnd, now, opts = {}) {
   return res;
 }
 export const gachaText = r => r.type === 'captain' ? '隊長「' + CAPTAINS[r.key].n + '」が仲間になった' : r.type === 'troop' ? TROOPS[r.key].n + 'が1人' + (r.replaced ? '（上限のため置き換え）' : '') + '加わった' : (r.type === 'energy' ? RES.e : RES[r.key]) + 'が' + r.n + '届いた';
+// 戦闘結果の当て直し用：攻撃側の変わりうる項目の写し。戦闘の前後で取り、差分だけを最新の行に足す
+export const attackerSnap = st => ({ r: { ...st.r }, troops: { ...st.troops }, capRest: st.capRest || 0, wins: st.wins || 0 });
+// 保存が競合して読み直した最新の st に、戦闘で変わった差分（s0→s1）だけを当てる（その間の召喚などの保存は消さない）
+export function applyAttackerDelta(st, s0, s1) {
+  for (const k of Object.keys(s1.r)) {
+    const d = s1.r[k] - (s0.r[k] || 0); if (!d) continue;
+    const lim = k === 'e' ? ecap(st) : cap(st), now = st.r[k] || 0;
+    st.r[k] = d > 0 ? Math.max(now, Math.min(lim, now + d)) : Math.max(0, now + d);
+  }
+  for (const k of Object.keys(s1.troops)) { const d = s1.troops[k] - (s0.troops[k] || 0); if (d) st.troops[k] = Math.max(0, (st.troops[k] || 0) + d); }
+  if (s1.capRest !== s0.capRest) st.capRest = s1.capRest;
+  if (s1.wins !== s0.wins) st.wins = (st.wins || 0) + (s1.wins - s0.wins);
+  return st;
+}
 // 出撃隊長を選ぶ（所持している隊長だけ。戦闘中の島では変えられない）。休息 capRest は全隊長で共有なので触らない
 export function setCaptain(st, key, inBattle) {
   if (inBattle) throw new Error('戦闘中は隊長を変えられません');

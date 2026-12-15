@@ -204,10 +204,10 @@ export function initUI(ctx) {
         acts: { train: (val, b) => doTrain(val, b), build: () => { memo.buildTab = 'def'; show('build'); } }
       };
     },
-    army: (_, v) => ({ title: '部隊の内訳', body: `<p class="lead">今の部隊と隊長の状態です</p>${armyBox(v)}`, foot: `<button class="btn cream" data-act="altar">追加召喚</button><button class="btn navy" data-act="go">訓練所へ</button>`, acts: { go: () => show('train'), altar: () => show('altar') } }),
+    army: (_, v) => ({ title: '部隊の内訳', body: `<p class="lead">今の部隊と隊長の状態です</p>${armyBox(v)}`, foot: `<button class="btn cream" data-act="altar">追加召喚</button><button class="btn navy" data-act="go">訓練所へ</button>`, acts: { go: () => show('train'), altar: () => { memo.pull = null; show('altar'); } } }),
     // 追加召喚（1回100アウルム・単発）と所持隊長・出撃隊長の選択
     altar: (_, v) => {
-      const p = S.summonPanel(v), res = memo.pull;
+      const p = S.summonPanel(v), res = page && page.id === 'altar' ? memo.pull : null; // 前回の結果は、開き直したら出さない
       if (!p.show) return { title: '追加召喚', body: '<div class="empty">はじめの神託召喚を済ませると使えます</div>' };
       return {
         title: '追加召喚',
