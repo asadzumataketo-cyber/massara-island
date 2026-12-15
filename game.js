@@ -336,7 +336,7 @@ function tap(e) {
 async function battle(to, name) {
   ui.close(); ui.card.hide(); cancelPlace();
   await flushGather();
-  const out = await openBattle({ call, scene, cam, ctr, to, name });
+  const out = await openBattle({ call, scene, cam, ctr, to, name, fixed: !!fx() }); // 絵の島のホームなら戦闘も絵の島の上（絵が読めなければ openBattle が3Dに戻す）
   ui.reset();
   call('state', {}, true).catch(() => { });
   if (out === null) ui.show('sortie'); // 始められなかった（理由は toast）。出撃の画面に戻す

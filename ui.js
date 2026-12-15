@@ -374,7 +374,7 @@ export function initUI(ctx) {
         <div class="sec">攻められた記録（直近）</div>
         ${!recs ? '<div class="empty">読み込み中…</div>' : !recs.length ? '<div class="empty">まだ攻められていません</div>'
           : `<div class="rows">${recs.map(r => `<div class="rec"><b>${esc(r.who)}</b><em>壊した割合 ${r.pct}%</em><small>${ago(r.at)}</small><span></span><p>奪われた素材：${esc(r.loot || 'なし')}</p></div>`).join('')}</div>`}
-        <p class="muted" style="margin-top:10px">半分以上壊されると3時間、3割以上なら1時間の保護がつきます。</p>`,
+        <p class="muted" style="margin-top:10px">半分以上壊されると${G.shieldMin(50) / 60}時間、3割以上なら${G.shieldMin(30) / 60}時間の保護がつきます。</p>`,
       after: () => { if (!memo.hist) ctx.call('history').then(j => { memo.hist = j.list || []; if (page && (page.id === 'defense' || page.id === 'sortie')) refresh(); }).catch(() => { }); },
       acts: { tab: tabAct }
     };
@@ -436,7 +436,7 @@ export function initUI(ctx) {
     rises(hudPrev, now, 2).forEach(k => gain(k === 'c' ? $('hC').parentNode : $('hr' + k))); hudPrev = now;
     set('hP', S.fmt(v.total)); set('hT', S.fmt(v.trophies)); set('hA', S.fmt(S.armyTotal(v)));
     const sh = ctx.shieldLeft(); set('hS', sh > 0 ? S.fmtLeftShort(sh) : 'なし'); $('hSh').classList.toggle('on', sh > 0);
-    const g = G.GOALS[st.g]; set('goal', g ? g[0] : '全部クリア！ 島を守りながら攻め込もう');
+    const g = G.GOALS[st.g]; set('goal', g ? g[0] + '（ごほうび：' + G.rewardText(g[2]) + '）' : '全部クリア！ 島を守りながら攻め込もう');
   }
 
   /* ---------- 建物・霧のカード（Board 03） ---------- */
