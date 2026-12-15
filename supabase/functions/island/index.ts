@@ -31,7 +31,7 @@ async function saveRow(row: Row, extra: Record<string, unknown> = {}) {
 function view(row: Row) {
   const st = row.st, now = Date.now();
   // 古い画面との互換のため、返す st にだけ army を足す（保存データには書かない）。新しい画面に入れ替わったら外す
-  return { id: row.id, name: row.name, st: { ...st, army: G.army(st) }, now, rates: G.rates(st), cap: G.cap(st), ecap: G.ecap(st), total: G.total(st), homes: G.homes(st), def: G.defense(st), workers: G.workers(st), trophies: row.trophies, shield: Math.max(0, Date.parse(row.shield_until) - now), troops: st.troops, captain: st.captain, capRest: st.capRest, g0: st.g0 };
+  return { id: row.id, name: row.name, st: { ...st, army: G.army(st) }, now, rates: G.rates(st), cap: G.cap(st), ecap: G.ecap(st), total: G.total(st), homes: G.homes(st), def: G.defense(st), workers: G.workers(st), trophies: row.trophies, shield: Math.max(0, Date.parse(row.shield_until) - now), troops: st.troops, captain: st.captain, owned: st.owned, pity: st.pity, toPity: G.pullsToPity(st), capRest: st.capRest, g0: st.g0 };
 }
 // 自分の島を読み込み→時間を進める→処理→保存（競合したらやり直し）
 async function mine(id: string, secret: string, fn: (st: any, T: string[], now: number, row: Row) => unknown) {
@@ -40,6 +40,7 @@ async function mine(id: string, secret: string, fn: (st: any, T: string[], now: 
     if (row.secret_hash !== await sha(secret)) fail('ログイン情報が違います');
     const now = Date.now(), t = T(row.st.seed);
     G.settle(row.st, t, now, Math.random);
+    G.claimDaily(row.st, 'v', now); // その日の最初の訪問ボーナス（日本時間0時区切り・1日1回。fn と同じ1回の保存に入る）
     const out = await fn(row.st, t, now, row);
     G.checkGoals(row.st);
     if (await saveRow(row)) return { ...view(row), out };
@@ -214,6 +215,7 @@ async function finishBattle(bt: BRow, cmds: unknown) {
       if (sum.ext) G.pay(a.st, { e: G.ENERGY.ext }); // 締め切り後の増援（延長）の費用
       const r = B.applyResult(a.st, d.st, sum, Math.random, now, a.name);
       a.trophies = Math.max(0, a.trophies + r.trophies.att); d.trophies = Math.max(0, d.trophies + r.trophies.def);
+      if (G.battleUsed(sum.used)) G.claimDaily(a.st, 'b', now); // その日の最初の戦闘完了ボーナス（兵か隊長を出した戦闘だけ。勝敗不問）
       G.checkGoals(a.st);
       const result = { pct: sum.pct, loot: r.loot, burnt: r.burnt, lost: sum.lost, trophies: r.trophies, ext: sum.ext };
       // 先に相手、次に自分を保存
@@ -233,7 +235,9 @@ async function finishBattle(bt: BRow, cmds: unknown) {
       if (!await saveRow(a)) { // まれな競合：相手側は確定済みなので自分側だけ反映し直す
         const A = a.st;
         await retrySave(bt.attacker, now, {}, (st, row) => {
-          Object.assign(st, { r: A.r, troops: A.troops, capRest: A.capRest, wins: A.wins }); row.trophies = a.trophies;
+          Object.assign(st, { r: A.r, troops: A.troops, capRest: A.capRest, wins: A.wins });
+          if (G.battleUsed(sum.used)) G.claimDaily(st, 'b', now); // アウルムは上書きせず、受取済みでなければ付け直す（その間の召喚の消費を巻き戻さない）
+          row.trophies = a.trophies;
         });
       }
       await sb.from('isl_raids').insert({ attacker: bt.attacker, defender: bt.defender, kind: 'battle', ok: sum.pct >= 50, detail: result });
@@ -375,6 +379,20 @@ Deno.serve(async (req) => {
     if (act === 'gacha0') return J(await mine(id, secret, (st) => {
       try { return G.firstGacha(st, Math.random); } catch (e) { fail((e as Error).message); }
     }));
+    if (act === 'gacha') return J(await mine(id, secret, (st, _t, now) => {
+      // 消費・抽選・天井・結果はすべて st の中。mine() が1回の保存（ver 付き）で確定するので、同時に押されても二重に消費されない
+      try { return G.gachaPull(st, Math.random, now, { rid: String(b.rid || '').slice(0, 64), pick: String(b.pick || '') }); } catch (e) { fail((e as Error).message); }
+    }));
+    if (act === 'setcaptain') {
+      await sweepExpired(id); // 期限切れの戦闘を先に締める
+      const { data: open, error: oe } = await sb.from('isl_battles').select('id').eq('attacker', id).eq('done', false).limit(1);
+      if (oe) throw oe;
+      return J(await mine(id, secret, (st, _t, now, row) => {
+        const busy = !!(open || []).length || (!!row.battle_until && Date.parse(row.battle_until) > now); // 自分が戦闘中、または攻められて戦闘中
+        try { G.setCaptain(st, String(b.k || ''), busy); } catch (e) { fail((e as Error).message); }
+        return { captain: st.captain };
+      }));
+    }
     if (act === 'train') return J(await mine(id, secret, (st) => {
       const u = String(b.u || ''); if (!Object.hasOwn(G.TROOPS, u)) fail('その兵はいません');
       const bl = st.blds.find((x: any) => x.k === Number(b.k) && x.t === 'barracks'); if (!bl) fail('兵舎がありません');

@@ -105,13 +105,18 @@ export function rates(st) { // 1分あたり
 export const can = (st, c) => Object.entries(c).every(([r, n]) => (st.r[r] || 0) >= n);
 export const pay = (st, c) => Object.entries(c).forEach(([r, n]) => { st.r[r] -= n; });
 export function newState(seed, name) {
-  return { seed, name, r: { w: 10, s: 0, f: 20, i: 0, e: E0 }, c: 0, blds: [{ t: 'hut', k: HOME }], v: ['たけし', 'さくら'], troops: { mars: 0, diana: 0, inf: 0 }, captain: null, capRest: 0, g0: 0, lv: 0, t: {}, last: Date.now(), acc: { grow: 0, starve: 0, inc: 0 }, log: [], g: 0, gq: [0, 0], cd: {}, scout: {}, mig: 1 };
+  return { seed, name, r: { w: 10, s: 0, f: 20, i: 0, e: E0 }, c: 0, blds: [{ t: 'hut', k: HOME }], v: ['たけし', 'さくら'], troops: { mars: 0, diana: 0, inf: 0 }, captain: null, owned: [], pity: 0, day: { v: '', b: '' }, capRest: 0, g0: 0, lv: 0, t: {}, last: Date.now(), acc: { grow: 0, starve: 0, inc: 0 }, log: [], g: 0, gq: [0, 0], cd: {}, scout: {}, mig: 1 };
 }
 // 古い保存データを今の形にする（その場で書き換えて返す。何度かけても同じ）
 export function migrate(st) {
   if (!st.troops) st.troops = { mars: 0, diana: 0, inf: 0 };
   if ('army' in st) { st.troops.mars += st.army || 0; delete st.army; }
   if (st.captain === undefined) st.captain = null;
+  // 段階2：所持隊長 owned（captain は「出撃中の隊長」として残す）・天井 pity・日次受取 day
+  if (!Array.isArray(st.owned)) st.owned = [];
+  if (st.captain && !st.owned.includes(st.captain)) st.owned.push(st.captain);
+  if (!(st.pity >= 0)) st.pity = 0;
+  if (!st.day) st.day = { v: '', b: '' };
   if (st.capRest === undefined) st.capRest = 0;
   if (st.g0 === undefined) st.g0 = 0;
   if (st.r.e === undefined) st.r.e = E0;
@@ -145,9 +150,65 @@ export function migrateBlds(st) {
 export function firstGacha(st, rnd) {
   if (st.captain) throw new Error('初回ガチャは引き済みです');
   const keys = Object.keys(CAPTAINS), captain = keys[Math.floor(rnd() * keys.length)];
-  st.captain = captain; st.g0 = 1;
+  st.captain = captain; st.g0 = 1; st.owned = [captain];
   for (const k in STARTER_TROOPS) st.troops[k] += STARTER_TROOPS[k];
   return { captain };
+}
+// ---- 段階2：無料召喚 ----
+export const GACHA_COST = 100; // 1回の費用（アウルム st.c）
+export const PITY_AT = 9;      // 未所持隊長が9回連続で出なければ、10回目は確定
+export const DAILY = { v: { n: 100, m: 'きょうの最初の訪問ボーナス' }, b: { n: 50, m: 'きょうの最初の戦闘ボーナス' } };
+export const GACHA_MAT = [['w', 20], ['s', 15], ['f', 20], ['i', 3]]; // 素材枠：各10%
+export const GACHA_ENERGY = 10;
+// 日本時間（UTC+9）の日付 'YYYY-MM-DD'。now はミリ秒
+export const jstDate = now => new Date(now + 9 * 3600e3).toISOString().slice(0, 10);
+// 1日1回の受取（kind：'v' 訪問 / 'b' 戦闘）。受け取った量を返す（受取済みなら0で何も変えない）
+export function claimDaily(st, kind, now) {
+  const d = jstDate(now); if (!st.day) st.day = { v: '', b: '' };
+  if (st.day[kind] === d) return 0;
+  st.day[kind] = d; st.c = Math.min(COIN_MAX, (st.c || 0) + DAILY[kind].n);
+  addLog(st, DAILY[kind].m + '：' + CUR.c + DAILY[kind].n, 0, now);
+  return DAILY[kind].n;
+}
+// 戦闘に兵か隊長を1体でも出したか（B.summary の used）
+export const battleUsed = u => !!u && (u.cap != null || (u.mars || 0) + (u.diana || 0) + (u.inf || 0) > 0);
+const unowned = st => Object.keys(CAPTAINS).filter(k => !st.owned.includes(k));
+// 隊長が確定するまで何回か（1＝次の1回で確定）。全員加入後は null
+export const pullsToPity = st => unowned(st).length ? PITY_AT + 1 - (st.pity || 0) : null;
+// 無料召喚1回。全部成功するか、何も変えずに失敗するかのどちらか（保存は呼び出し側が1回で行う）。
+// rnd：乱数関数（2回だけ使う：枠・枠の中の選択）。opts.rid：再送判別（同じ値なら前回の結果を返す）／opts.pick：全員加入後の「好きな兵」
+export function gachaPull(st, rnd, now, opts = {}) {
+  const { rid, pick } = opts;
+  if (rid && st.gr && st.gr.rid === rid) return { ...st.gr.res, dup: true };
+  if (!st.g0 || !st.captain) throw new Error('初回の召喚を先に済ませてください');
+  if ((st.c || 0) < GACHA_COST) throw new Error(CUR.c + 'が足りません（' + GACHA_COST + '必要）');
+  const room = unowned(st), roll = rnd(), sub = rnd();
+  const pity = room.length > 0 && (st.pity || 0) >= PITY_AT;
+  const slot = pity || roll < .1 ? 'cap' : roll < .4 ? 'troop' : roll < .8 ? 'mat' : 'energy';
+  const pickIn = (a, u) => a[Math.min(a.length - 1, Math.floor(u * a.length))];
+  const tk = Object.keys(TROOPS);
+  let res;
+  if (slot === 'cap') {
+    res = room.length ? { type: 'captain', key: pickIn(room, sub) } : { type: 'troop', key: Object.hasOwn(TROOPS, pick) ? pick : 'mars', n: 1 };
+  } else if (slot === 'troop') res = { type: 'troop', key: pickIn(tk, sub), n: 1 };
+  else if (slot === 'mat') { const [key, n] = pickIn(GACHA_MAT, sub); res = { type: 'res', key, n }; }
+  else res = { type: 'energy', key: 'e', n: GACHA_ENERGY };
+  // 入りきらない素材・エネルギーは、丸ごとペデス1人に置換（部分付与・再抽選・払い戻しなし）
+  if ((res.type === 'res' && st.r[res.key] + res.n > cap(st)) || (res.type === 'energy' && st.r.e + res.n > ecap(st))) res = { type: 'troop', key: 'inf', n: 1, replaced: true };
+  st.c -= GACHA_COST;
+  if (res.type === 'captain') { st.owned.push(res.key); st.pity = 0; }
+  else { st.pity = room.length ? (st.pity || 0) + 1 : 0; if (res.type === 'troop') st.troops[res.key] += res.n; else st.r[res.type === 'energy' ? 'e' : res.key] += res.n; }
+  res.cost = GACHA_COST;
+  addLog(st, '召喚：' + gachaText(res), 0, now);
+  if (rid) st.gr = { rid, res: { ...res } };
+  return res;
+}
+export const gachaText = r => r.type === 'captain' ? '隊長「' + CAPTAINS[r.key].n + '」が仲間になった' : r.type === 'troop' ? TROOPS[r.key].n + 'が1人' + (r.replaced ? '（上限のため置き換え）' : '') + '加わった' : (r.type === 'energy' ? RES.e : RES[r.key]) + 'が' + r.n + '届いた';
+// 出撃隊長を選ぶ（所持している隊長だけ。戦闘中の島では変えられない）。休息 capRest は全隊長で共有なので触らない
+export function setCaptain(st, key, inBattle) {
+  if (inBattle) throw new Error('戦闘中は隊長を変えられません');
+  if (!st.owned.includes(key)) throw new Error('その隊長はまだ持っていません');
+  st.captain = key;
 }
 export function addLog(st, m, bad, now) { st.log.push({ at: now || Date.now(), m, bad: bad ? 1 : 0 }); if (st.log.length > 30) st.log.splice(0, st.log.length - 30); }
 export function freeName(st) { const used = new Set(st.v); return NAMES.find(n => !used.has(n)) || ('ななし' + st.v.length); }

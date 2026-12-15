@@ -16,7 +16,7 @@ export function initUI(ctx) {
   const nav = S.createNav();
   const scr = $('scr'), body = $('scrB'), foot = $('scrF');
   let page = null;            // 今の画面 { id, arg, acts }
-  const memo = { targets: null, sel: null, intel: {}, rankKey: 'power', codexTab: 'all', buildTab: 'bld', sortieTab: 'list', linkTab: 'show', ob: 0 };
+  const memo = { targets: null, sel: null, intel: {}, rankKey: 'power', codexTab: 'all', buildTab: 'bld', pick: 'mars', pull: null, sortieTab: 'list', linkTab: 'show', ob: 0 };
   const V = () => ctx.V();
 
   /* ---------- 画面の出し入れ ---------- */
@@ -204,7 +204,30 @@ export function initUI(ctx) {
         acts: { train: (val, b) => doTrain(val, b), build: () => { memo.buildTab = 'def'; show('build'); } }
       };
     },
-    army: (_, v) => ({ title: '部隊の内訳', body: `<p class="lead">今の部隊と隊長の状態です</p>${armyBox(v)}`, foot: `<button class="btn navy" data-act="go">訓練所へ</button>`, acts: { go: () => show('train') } }),
+    army: (_, v) => ({ title: '部隊の内訳', body: `<p class="lead">今の部隊と隊長の状態です</p>${armyBox(v)}`, foot: `<button class="btn cream" data-act="altar">追加召喚</button><button class="btn navy" data-act="go">訓練所へ</button>`, acts: { go: () => show('train'), altar: () => show('altar') } }),
+    // 追加召喚（1回100アウルム・単発）と所持隊長・出撃隊長の選択
+    altar: (_, v) => {
+      const p = S.summonPanel(v), res = memo.pull;
+      if (!p.show) return { title: '追加召喚', body: '<div class="empty">はじめの神託召喚を済ませると使えます</div>' };
+      return {
+        title: '追加召喚',
+        body: `<p class="lead">${img('res-c', '')} ${G.CUR.c} <b class="num">${S.fmt(p.coins)}</b>　／　1回 ${p.cost}</p>
+          ${p.pityText ? `<p class="lead"><b>${esc(p.pityText)}</b></p>` : ''}
+          ${res ? `<div class="empty"><b>${esc(S.summonResultText(res))}</b></div>` : ''}
+          ${p.allOwned ? `<div class="sec">隊長枠は、好きな兵1人になります</div>${tabs('pick', Object.keys(G.TROOPS).map(k => [k, G.TROOPS[k].n]))}` : ''}
+          <div class="sec">持っている隊長（出撃に連れて行く1人を選ぶ）</div>
+          <div class="rows">${p.owned.map(c => `<button class="kv" data-act="cap" data-v="${esc(c.k)}" aria-pressed="${c.active}">${img(capImg(c.k), '')}<span>${esc(c.n)}</span><b>${c.active ? '出撃中' : '選ぶ'}</b></button>`).join('')}</div>`,
+        foot: `<button class="btn" data-act="pull" ${p.canPull ? '' : 'disabled'}>召喚する<small>${p.canPull ? G.CUR.c + p.cost : G.CUR.c + 'が足りない'}</small></button>`,
+        acts: {
+          tab: tabAct,
+          pull: (_, b) => busyBtn(b, async () => {
+            const j = await ctx.call('gacha', { rid: crypto.randomUUID(), pick: memo.pick || 'mars' });
+            memo.pull = j.out; refresh();
+          }),
+          cap: (k, b) => busyBtn(b, async () => { await ctx.call('setcaptain', { k }); refresh(); })
+        }
+      };
+    },
     // Board 06 出撃
     sortie: (_, v) => {
       const list = memo.targets;
