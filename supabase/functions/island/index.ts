@@ -31,7 +31,7 @@ async function saveRow(row: Row, extra: Record<string, unknown> = {}) {
 function view(row: Row) {
   const st = row.st, now = Date.now();
   // 古い画面との互換のため、返す st にだけ army を足す（保存データには書かない）。新しい画面に入れ替わったら外す
-  return { id: row.id, name: row.name, st: { ...st, army: G.army(st) }, now, rates: G.rates(st), cap: G.cap(st), ecap: G.ecap(st), total: G.total(st), homes: G.homes(st), def: G.defense(st), workers: G.workers(st), trophies: row.trophies, shield: Math.max(0, Date.parse(row.shield_until) - now), troops: st.troops, captain: st.captain, owned: st.owned, pity: st.pity, toPity: G.pullsToPity(st), capRest: st.capRest, g0: st.g0 };
+  return { id: row.id, name: row.name, st: { ...st, army: G.army(st) }, now, rates: G.rates(st), cap: G.cap(st), ecap: G.ecap(st), total: G.total(st), homes: G.homes(st), def: G.defense(st), workers: G.workers(st), trophies: row.trophies, shield: Math.max(0, Date.parse(row.shield_until) - now), troops: st.troops, captain: st.captain, owned: st.owned, pity: st.pity, toPity: G.pullsToPity(st), j: st.j, jDebt: st.jDebt, capRest: st.capRest, g0: st.g0 };
 }
 // 自分の島を読み込み→時間を進める→処理→保存（競合したらやり直し）
 async function mine(id: string, secret: string, fn: (st: any, T: string[], now: number, row: Row) => unknown) {
@@ -320,6 +320,36 @@ async function redeem(id: string, secret: string, raw: unknown) {
   return { ...view(await load(id)), out: { got: outGot } };
 }
 
+// ---- ジュエルの購入（App Store の消費型IAP）。今は無効：環境変数 IAP_ENABLED が '1' の時だけ動く ----
+// 検証器。本物は後日、App Store Server API（署名付き取引 JWS の検証・transactionId と productId の取り出し）で作って差し替える。
+// TODO(Mac/Xcode が要る作業の後)：Apple の App Store Server Library 相当で JWS を検証し、bundleId・環境（Sandbox/Production）・revocationDate も確かめる。
+// TODO：App Store Server Notifications V2 の受け口を作り、REFUND で G.refundPurchase と isl_purchases.refunded_at を更新する（CONSUMPTION_REQUEST にも応答）。
+// 戻り値の txId と productId だけを信用する。ジュエル数は必ず G.PRODUCTS から決める（クライアントの申告は使わない）。
+// deno-lint-ignore prefer-const
+let verifyReceipt = async (_receipt: unknown): Promise<{ txId: string; productId: string }> => { throw new Err('購入の検証はまだ使えません'); };
+async function iapCredit(id: string, secret: string, receipt: unknown) {
+  if (Deno.env.get('IAP_ENABLED') !== '1') fail('ジュエルの購入はまだ使えません');
+  const row0 = await load(id); if (row0.secret_hash !== await sha(secret)) fail('ログイン情報が違います');
+  const { txId, productId } = await verifyReceipt(receipt);
+  if (!Object.hasOwn(G.PRODUCTS, productId)) fail('その商品はありません');
+  const jewels = G.PRODUCTS[productId as keyof typeof G.PRODUCTS];
+  // 1) 購入IDを先に台帳へ（tx_id の一意制約が、永久の二重付与防止）。すでにあれば、付与済みとして今の状態を返す
+  const { error } = await sb.from('isl_purchases').insert({ tx_id: txId, player: id, product_id: productId, jewels });
+  if (error) {
+    if ((error as { code?: string }).code !== '23505') throw error;
+    const { data: old } = await sb.from('isl_purchases').select('player').eq('tx_id', txId).maybeSingle();
+    if (!old || (old as { player: string }).player !== id) fail('この購入は別のアカウントで使われています');
+    return { ...view(await load(id)), out: { dup: true, jewels } };
+  }
+  // 2) 付与（st と同じ1回の保存。st.tx も二重付与を止める）。保存前に失敗したら台帳の行を消して、再送できるようにする
+  try {
+    return await mine(id, secret, (st) => G.creditPurchase(st, { txId, productId, jewels }));
+  } catch (e) {
+    try { await sb.from('isl_purchases').delete().eq('tx_id', txId); } catch (e2) { console.error('undoPurchase', txId, e2); }
+    throw e;
+  }
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
   try {
@@ -384,8 +414,9 @@ Deno.serve(async (req) => {
     }));
     if (act === 'gacha') return J(await mine(id, secret, (st, _t, now) => {
       // 消費・抽選・天井・結果はすべて st の中。mine() が1回の保存（ver 付き）で確定するので、同時に押されても二重に消費されない
-      try { return G.gachaPull(st, Math.random, now, { rid: String(b.rid || '').slice(0, 64), pick: String(b.pick || '') }); } catch (e) { fail((e as Error).message); }
+      try { return G.gachaPull(st, Math.random, now, { rid: String(b.rid || '').slice(0, 64), pick: String(b.pick || ''), pay: String(b.pay || 'c') }); } catch (e) { fail((e as Error).message); }
     }));
+    if (act === 'iap_credit') return J(await iapCredit(id, secret, b.receipt));
     if (act === 'setcaptain') {
       await sweepExpired(id); // 期限切れの戦闘を先に締める
       const { data: open, error: oe } = await sb.from('isl_battles').select('id').eq('attacker', id).eq('done', false).limit(1);

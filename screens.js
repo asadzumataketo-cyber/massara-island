@@ -1,6 +1,6 @@
 // 画面の決まりごと（three と DOM を使わない部分）。表示の文言・押せるかの判定・画面の切り替え。
 // 描くのは ui.js。ここは Node のテスト（tests/screens.test.js）で確かめる。
-import { BD, RES, CUR, TROOPS, CAPTAINS, ENERGY, GACHA_COST, pullsToPity, gachaText, army, isOpen, isLand, amt, nb } from './rules.js';
+import { BD, RES, CUR, TROOPS, CAPTAINS, ENERGY, GACHA_COST, JEWEL_COST, GACHA_SLOTS, pullsToPity, gachaText, army, isOpen, isLand, amt, nb } from './rules.js';
 import { UNIT } from './battle.js';
 
 const NAME = { ...RES, ...CUR };
@@ -80,8 +80,22 @@ export function summonPanel(v) {
   const st = v.st;
   if (!st.g0 || !st.captain) return { show: false };
   const toPity = pullsToPity(st), owned = (st.owned || []).map(k => ({ ...captainCard(k), active: st.captain === k }));
+  const j = st.j || 0; // ジュエルは今は買えない（購入の画面はまだ無い）。0の間は「準備中」で押せない
   return { show: true, coins: st.c || 0, cost: GACHA_COST, canPull: (st.c || 0) >= GACHA_COST, toPity, allOwned: toPity === null, owned,
+    jewels: j, jCost: JEWEL_COST, canPullJ: j >= JEWEL_COST, jLabel: j >= JEWEL_COST ? 'ジュエル' + JEWEL_COST : j > 0 ? 'ジュエルが足りない' : 'ジュエルは準備中',
+    rates: rateRows(), rateNote: 'アウルムでもジュエルでも、確率は同じです。',
+    pityNote: '隊長をまだ持っていない間は、9回続けて隊長が出なければ、10回目は必ず隊長が出ます（アウルムとジュエルを合わせて数えます）。隊長が全員そろったあとの隊長枠は、好きな兵1人になります。',
     pityText: toPity === null ? '' : toPity <= 1 ? '次の1回で隊長が確定します' : 'あと' + toPity + '回で隊長が確定します' };
+}
+// 確率表（App Store の表示要件）。rules.js の GACHA_SLOTS から作る。兵枠は兵の種類ごと・素材枠は素材ごとに等分
+export function rateRows() {
+  const pct = x => Math.round(x * 1000) / 10, tk = Object.keys(TROOPS), mats = ['w', 's', 'f', 'i'];
+  return [
+    { group: 'cap', n: '隊長（3人のどれか）', pct: pct(GACHA_SLOTS.cap) },
+    ...tk.map(k => ({ group: 'troop', n: TROOPS[k].n, pct: pct(GACHA_SLOTS.troop / tk.length) })),
+    ...mats.map(k => ({ group: 'mat', n: RES[k], pct: pct(GACHA_SLOTS.mat / mats.length) })),
+    { group: 'energy', n: RES.e, pct: pct(GACHA_SLOTS.energy) }
+  ];
 }
 export const summonResultText = r => gachaText(r);
 export const captainCard = k => { const c = CAPTAINS[k]; return { k, n: c.n, who: c.who, good: c.good, quirk: c.quirk }; };

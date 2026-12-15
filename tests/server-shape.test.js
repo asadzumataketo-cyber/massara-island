@@ -108,3 +108,35 @@ test('power 列は総合力、ランキングは power→trophies の順', () =>
   assert.match(code, /\.order\('power', \{ ascending: false \}\)\.order\('trophies', \{ ascending: false \}\)/);
   assert.match(code, /myP = G\.total\(me\.st\)/);
 });
+
+// ---- ジュエル（有償通貨）の受け口 ----
+test('iap_credit：受け口があり、IAP_ENABLED が 1 でなければ断る。検証器 verifyReceipt は差し替えられる', () => {
+  assert.ok(code.includes("act === 'iap_credit'"));
+  assert.match(code, /Deno\.env\.get\('IAP_ENABLED'\)\s*!==\s*'1'/);
+  assert.match(code, /まだ使えません/);
+  assert.match(code, /let verifyReceipt/);
+  // 無効のとき、検証器やDBに触る前に断る
+  const seg = code.slice(code.indexOf('async function iapCredit('), code.indexOf('Deno.serve('));
+  assert.ok(seg.indexOf('IAP_ENABLED') < seg.indexOf('verifyReceipt('), '検証より前に IAP_ENABLED を見ていない');
+});
+test('iap_credit：ジュエル数は商品表から決める（クライアントの申告を使わない）／txId の一意制約で二重付与を止める', () => {
+  const seg = code.slice(code.indexOf('async function iapCredit('), code.indexOf('Deno.serve('));
+  assert.ok(seg.includes('G.PRODUCTS['), '商品表を使っていない');
+  assert.ok(!/b\.jewels/.test(seg), 'クライアントの jewels を使っている');
+  assert.ok(seg.includes('isl_purchases') && seg.includes('23505'), '一意制約違反の扱いがない');
+});
+test('gacha は pay を受け取り、view は j と jDebt を返す。ジュエルを足す経路は iap_credit だけ', () => {
+  assert.match(code, /pay: String\(b\.pay \|\| 'c'\)/);
+  const view = code.slice(code.indexOf('function view('), code.indexOf('async function mine('));
+  assert.ok(/\bj: st\.j\b/.test(view) && /jDebt: st\.jDebt/.test(view));
+  assert.deepEqual(code.match(/creditPurchase\(/g).length, 1);
+  assert.ok(!/st\.j\s*(\+=|=\s*[^=])/.test(code), 'index.ts が直接 st.j を書き換えている');
+});
+test('isl_purchases のSQLがあり、tx_id は unique・RLS 有効・既存のテーブルは触らない', () => {
+  const sql = readFileSync(join(root, 'supabase', 'migrations', '20261215_isl_purchases.sql'), 'utf8');
+  assert.match(sql, /create table isl_purchases/);
+  assert.match(sql, /tx_id text (not null )?unique/);
+  for (const c of ['player', 'product_id', 'jewels', 'created_at', 'refunded_at']) assert.ok(sql.includes(c), c);
+  assert.match(sql, /enable row level security/);
+  assert.ok(!/drop |alter table isl_players|delete from/i.test(sql));
+});

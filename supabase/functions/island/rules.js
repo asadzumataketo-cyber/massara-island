@@ -31,6 +31,13 @@ export const ENERGY = { battle: 10, ext: 10 };
 export const E0 = 30; // 最初のエネルギー
 export const CUR = { c: 'アウルム' }; // ゲームだけの通貨 st.c の表示名
 export const COIN_MAX = 9999999; // アウルム（st.c）の上限。RES とは別の通貨（鍵は c）で、総合力には入れない
+// ジュエル（st.j）：有償通貨。アウルムとは別の残高で、買った時（creditPurchase）にしか増えない。
+// 日次ボーナス・目標・プロモコード・ガチャの排出では増やさない（資金決済法の残高管理と返金の巻き戻しを楽にするため）
+export const JEWEL_MAX = 9999999;
+export const JEWEL_COST = 30; // ジュエル召喚1回の費用（仮の値。ここ1か所だけ直す）
+// 商品表：productId → ジュエル数。価格はここに書かない（App Store Connect 側で決める）。商品IDは仮
+export const PRODUCTS = { jewel_60: 60, jewel_300: 300, jewel_980: 980 };
+export const TX_KEEP = 50; // st に持つ処理済み txId の件数（購入・返金それぞれ）
 export const NAMES = ['たけし','ゆうと','はると','さくら','ひなた','そうた','みお','けんじ','あおい','りく','ゆい','だいち','こはる','しょう','まな','げんさん','とめ','ポチ','ジョン','かつお','まさる','のぞみ','ごんた','すずめ','てつ','ひろし','ちよ','ぼんじり','ゆきち','まめ'];
 // 兵の種類。cost は1人ぶんの素材、mins は1人育つのにかかる分数（表示名は仮）
 export const TROOPS = {
@@ -105,7 +112,7 @@ export function rates(st) { // 1分あたり
 export const can = (st, c) => Object.entries(c).every(([r, n]) => (st.r[r] || 0) >= n);
 export const pay = (st, c) => Object.entries(c).forEach(([r, n]) => { st.r[r] -= n; });
 export function newState(seed, name) {
-  return { seed, name, r: { w: 10, s: 0, f: 20, i: 0, e: E0 }, c: 0, blds: [{ t: 'hut', k: HOME }], v: ['たけし', 'さくら'], troops: { mars: 0, diana: 0, inf: 0 }, captain: null, owned: [], pity: 0, day: { v: '', b: '' }, capRest: 0, g0: 0, lv: 0, t: {}, last: Date.now(), acc: { grow: 0, starve: 0, inc: 0 }, log: [], g: 0, gq: [0, 0], cd: {}, scout: {}, mig: 1 };
+  return { seed, name, r: { w: 10, s: 0, f: 20, i: 0, e: E0 }, c: 0, j: 0, jDebt: 0, tx: [], rf: [], blds: [{ t: 'hut', k: HOME }], v: ['たけし', 'さくら'], troops: { mars: 0, diana: 0, inf: 0 }, captain: null, owned: [], pity: 0, day: { v: '', b: '' }, capRest: 0, g0: 0, lv: 0, t: {}, last: Date.now(), acc: { grow: 0, starve: 0, inc: 0 }, log: [], g: 0, gq: [0, 0], cd: {}, scout: {}, mig: 1 };
 }
 // 古い保存データを今の形にする（その場で書き換えて返す。何度かけても同じ）
 export function migrate(st) {
@@ -121,6 +128,11 @@ export function migrate(st) {
   if (st.g0 === undefined) st.g0 = 0;
   if (st.r.e === undefined) st.r.e = E0;
   if (st.c === undefined) st.c = 0;
+  // ジュエル：残高 j・返金で足りなかった不足分 jDebt・処理済みの購入 tx / 返金 rf の txId（直近）
+  if (!(st.j >= 0)) st.j = 0;
+  if (!(st.jDebt >= 0)) st.jDebt = 0;
+  if (!Array.isArray(st.tx)) st.tx = [];
+  if (!Array.isArray(st.rf)) st.rf = [];
   for (const b of st.blds) if (b.t === 'barracks' && !b.train) b.train = 'mars';
   // 段階1の目標の入れ替え：旧目標の数 st.g は維持。通過済みの新目標5・8・10のアウルムだけ、初回の1回だけ補填する（素材は配らない）
   if (!st.mig) { st.mig = 1; for (const n of [5, 8, 10]) if ((st.g || 0) >= n) st.c = Math.min(COIN_MAX, st.c + GOALS[n - 1][2].c); }
@@ -155,9 +167,11 @@ export function firstGacha(st, rnd) {
   return { captain };
 }
 // ---- 段階2：無料召喚 ----
-export const GACHA_COST = 100; // 1回の費用（アウルム st.c）
+export const GACHA_COST = 100; // 1回の費用（アウルム st.c）。ジュエルで引く時の費用は JEWEL_COST
 export const PITY_AT = 9;      // 未所持隊長が9回連続で出なければ、10回目は確定
 export const DAILY = { v: { n: 100, m: 'きょうの最初の訪問ボーナス' }, b: { n: 50, m: 'きょうの最初の戦闘ボーナス' } };
+// 排出枠の確率（アウルムでもジュエルでも同じ）。画面の確率表もここから作る。兵枠は兵の種類ごと、素材枠は素材ごとに等分
+export const GACHA_SLOTS = { cap: .1, troop: .3, mat: .4, energy: .2 };
 export const GACHA_MAT = [['w', 20], ['s', 15], ['f', 20], ['i', 3]]; // 素材枠：各10%
 export const GACHA_ENERGY = 10;
 // 日本時間（UTC+9）の日付 'YYYY-MM-DD'。now はミリ秒
@@ -178,13 +192,16 @@ export const pullsToPity = st => unowned(st).length ? PITY_AT + 1 - (st.pity || 
 // 無料召喚1回。全部成功するか、何も変えずに失敗するかのどちらか（保存は呼び出し側が1回で行う）。
 // rnd：乱数関数（2回だけ使う：枠・枠の中の選択）。opts.rid：再送判別（同じ値なら前回の結果を返す）／opts.pick：全員加入後の「好きな兵」
 export function gachaPull(st, rnd, now, opts = {}) {
-  const { rid, pick } = opts;
+  const { rid, pick } = opts, pay = opts.pay || 'c';
   if (rid && st.gr && st.gr.rid === rid) return { ...st.gr.res, dup: true };
   if (!st.g0 || !st.captain) throw new Error('初回の召喚を先に済ませてください');
-  if ((st.c || 0) < GACHA_COST) throw new Error(CUR.c + 'が足りません（' + GACHA_COST + '必要）');
+  if (pay !== 'c' && pay !== 'j') throw new Error('支払い方法が正しくありません');
+  const cost = pay === 'j' ? JEWEL_COST : GACHA_COST, bal = pay === 'j' ? st.j || 0 : st.c || 0;
+  if (bal < cost) throw new Error((pay === 'j' ? 'ジュエル' : CUR.c) + 'が足りません（' + cost + '必要）'); // 乱数も天井も触る前に断る
   const room = unowned(st), roll = rnd(), sub = rnd();
   const pity = room.length > 0 && (st.pity || 0) >= PITY_AT;
-  const slot = pity || roll < .1 ? 'cap' : roll < .4 ? 'troop' : roll < .8 ? 'mat' : 'energy';
+  const t1 = GACHA_SLOTS.cap, t2 = t1 + GACHA_SLOTS.troop, t3 = t2 + GACHA_SLOTS.mat;
+  const slot = pity || roll < t1 ? 'cap' : roll < t2 ? 'troop' : roll < t3 ? 'mat' : 'energy';
   const pickIn = (a, u) => a[Math.min(a.length - 1, Math.floor(u * a.length))];
   const tk = Object.keys(TROOPS);
   let res;
@@ -195,15 +212,42 @@ export function gachaPull(st, rnd, now, opts = {}) {
   else res = { type: 'energy', key: 'e', n: GACHA_ENERGY };
   // 入りきらない素材・エネルギーは、丸ごとペデス1人に置換（部分付与・再抽選・払い戻しなし）
   if ((res.type === 'res' && st.r[res.key] + res.n > cap(st)) || (res.type === 'energy' && st.r.e + res.n > ecap(st))) res = { type: 'troop', key: 'inf', n: 1, replaced: true };
-  st.c -= GACHA_COST;
+  if (pay === 'j') st.j -= cost; else st.c -= cost;
   if (res.type === 'captain') { st.owned.push(res.key); st.pity = 0; }
   else { st.pity = room.length ? (st.pity || 0) + 1 : 0; if (res.type === 'troop') st.troops[res.key] += res.n; else st.r[res.type === 'energy' ? 'e' : res.key] += res.n; }
-  res.cost = GACHA_COST;
-  addLog(st, '召喚：' + gachaText(res), 0, now);
+  res.cost = cost; res.pay = pay;
+  addLog(st, '召喚（' + (pay === 'j' ? 'ジュエル' : CUR.c) + cost + '）：' + gachaText(res), 0, now);
   if (rid) st.gr = { rid, res: { ...res } };
   return res;
 }
 export const gachaText = r => r.type === 'captain' ? '隊長「' + CAPTAINS[r.key].n + '」が仲間になった' : r.type === 'troop' ? TROOPS[r.key].n + 'が1人' + (r.replaced ? '（上限のため置き換え）' : '') + '加わった' : (r.type === 'energy' ? RES.e : RES[r.key]) + 'が' + r.n + '届いた';
+// ---- ジュエルの購入と返金（サーバーが検証した後にだけ呼ぶ。検証前のクライアント申告では呼ばない） ----
+// 二重付与の防止は2段：①ここ（st.tx：直近 TX_KEEP 件の処理済み txId。st と同じ1回の保存で確定するので、同時に2通来ても1回だけ）
+// ②DB の isl_purchases.tx_id の一意制約（永久。st.tx から押し出された古い購入の再送を止める）。st だけでは古い txId を忘れ、DB だけでは st の保存と別になるため、両方使う。
+const keep = (a, id) => { a.push(id); if (a.length > TX_KEEP) a.splice(0, a.length - TX_KEEP); };
+function checkPurchase(p) {
+  if (!p || typeof p.txId !== 'string' || !p.txId) throw new Error('購入IDがありません');
+  if (!Object.hasOwn(PRODUCTS, p.productId)) throw new Error('その商品はありません');
+  if (PRODUCTS[p.productId] !== p.jewels) throw new Error('ジュエル数が商品表と合いません');
+}
+// 購入の付与。同じ txId は二度付与しない。不足分 jDebt があれば先に相殺。上限 JEWEL_MAX を超える分は切り捨て
+export function creditPurchase(st, p) {
+  checkPurchase(p);
+  if (st.tx.includes(p.txId) || st.rf.includes(p.txId)) return { dup: true, credited: 0 };
+  const off = Math.min(st.jDebt || 0, p.jewels), net = p.jewels - off, before = st.j || 0;
+  st.jDebt = (st.jDebt || 0) - off; st.j = Math.min(JEWEL_MAX, before + net); keep(st.tx, p.txId);
+  addLog(st, 'ジュエル' + p.jewels + 'を受け取った' + (off ? '（返金の不足分' + off + 'を差し引き）' : ''), 0, Date.now());
+  return { dup: false, credited: st.j - before, offset: off };
+}
+// 返金：付与したジュエルを取り戻す。足りなければ 0 にして、不足分を jDebt に記録（次の付与で相殺）。同じ返金は二度取らない
+export function refundPurchase(st, p) {
+  checkPurchase(p);
+  if (st.rf.includes(p.txId)) return { dup: true, taken: 0, shortfall: 0 };
+  const taken = Math.min(st.j || 0, p.jewels), shortfall = p.jewels - taken;
+  st.j = (st.j || 0) - taken; st.jDebt = (st.jDebt || 0) + shortfall; keep(st.rf, p.txId);
+  addLog(st, 'ジュエル' + p.jewels + 'が返金で取り消された' + (shortfall ? '（不足' + shortfall + 'は次回の購入分から差し引き）' : ''), 1, Date.now());
+  return { dup: false, taken, shortfall };
+}
 // 戦闘結果の当て直し用：攻撃側の変わりうる項目の写し。戦闘の前後で取り、差分だけを最新の行に足す
 export const attackerSnap = st => ({ r: { ...st.r }, troops: { ...st.troops }, capRest: st.capRest || 0, wins: st.wins || 0 });
 // 保存が競合して読み直した最新の st に、戦闘で変わった差分（s0→s1）だけを当てる（その間の召喚などの保存は消さない）

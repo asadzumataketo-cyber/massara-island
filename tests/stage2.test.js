@@ -100,7 +100,7 @@ test('召喚：100アウルム減る', () => {
 test('排出：未所持隊長が1人なら10%枠はその隊長。owned に入り、天井が0に戻る', () => {
   const st = ready({ owned: ['jupiter', 'neptune'], captain: 'jupiter', pity: 5 });
   const r = G.gachaPull(st, seq(CAP, 0), 1);
-  assert.deepEqual(r, { type: 'captain', key: 'hayabusa', cost: 100 });
+  assert.deepEqual(r, { type: 'captain', key: 'hayabusa', cost: 100, pay: 'c' });
   assert.deepEqual(st.owned, ['jupiter', 'neptune', 'hayabusa']); assert.equal(st.pity, 0);
   assert.equal(st.captain, 'jupiter'); // 自動交代しない
 });

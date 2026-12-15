@@ -212,16 +212,24 @@ export function initUI(ctx) {
       return {
         title: '追加召喚',
         body: `<p class="lead">${img('res-c', '')} ${G.CUR.c} <b class="num">${S.fmt(p.coins)}</b>　／　1回 ${p.cost}</p>
+          <p class="lead">ジュエル <b class="num">${S.fmt(p.jewels)}</b>　／　1回 ${p.jCost}</p>
           ${p.pityText ? `<p class="lead"><b>${esc(p.pityText)}</b></p>` : ''}
           ${res ? `<div class="empty"><b>${esc(S.summonResultText(res))}</b></div>` : ''}
           ${p.allOwned ? `<div class="sec">隊長枠は、好きな兵1人になります</div>${tabs('pick', Object.keys(G.TROOPS).map(k => [k, G.TROOPS[k].n]))}` : ''}
+          <div class="sec">召喚の確率</div>
+          <div class="rows">${p.rates.map(x => `<div class="kv"><span>${esc(x.n)}</span><b class="num">${x.pct}%</b></div>`).join('')}</div>
+          <p class="lead"><small>${esc(p.rateNote)}${esc(p.pityNote)}</small></p>
           <div class="sec">持っている隊長（出撃に連れて行く1人を選ぶ）</div>
           <div class="rows">${p.owned.map(c => `<button class="kv" data-act="cap" data-v="${esc(c.k)}" aria-pressed="${c.active}">${img(capImg(c.k), '')}<span>${esc(c.n)}</span><b>${c.active ? '出撃中' : '選ぶ'}</b></button>`).join('')}</div>`,
-        foot: `<button class="btn" data-act="pull" ${p.canPull ? '' : 'disabled'}>召喚する<small>${p.canPull ? G.CUR.c + p.cost : G.CUR.c + 'が足りない'}</small></button>`,
+        foot: `<button class="btn" data-act="pull" ${p.canPull ? '' : 'disabled'}>召喚する<small>${p.canPull ? G.CUR.c + p.cost : G.CUR.c + 'が足りない'}</small></button><button class="btn cream" data-act="pullj" ${p.canPullJ ? '' : 'disabled'}>ジュエルで引く<small>${esc(p.jLabel)}</small></button>`,
         acts: {
           tab: tabAct,
           pull: (_, b) => busyBtn(b, async () => {
-            const j = await ctx.call('gacha', { rid: crypto.randomUUID(), pick: memo.pick || 'mars' });
+            const j = await ctx.call('gacha', { rid: crypto.randomUUID(), pick: memo.pick || 'mars', pay: 'c' });
+            memo.pull = j.out; refresh();
+          }),
+          pullj: (_, b) => busyBtn(b, async () => {
+            const j = await ctx.call('gacha', { rid: crypto.randomUUID(), pick: memo.pick || 'mars', pay: 'j' });
             memo.pull = j.out; refresh();
           }),
           cap: (k, b) => busyBtn(b, async () => { await ctx.call('setcaptain', { k }); refresh(); })
