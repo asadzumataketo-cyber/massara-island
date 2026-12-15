@@ -164,10 +164,10 @@ test('図鑑：隊長3・兵3・建物。持っていない物は影', () => {
   assert.equal(own('tower'), false);
 });
 
-test('目標の文言：「略奪」を使わず「攻め込もう」', () => {
+test('目標の文言：「略奪」を使わない（段階1で攻め込む目標は目安に移した）', () => {
   const txt = GOALS.map(g => g[0]).join('\n');
   assert.doesNotMatch(txt, /略奪/);
-  assert.match(txt, /どこかの島に攻め込もう/);
+  assert.match(txt, /兵舎を建てよう/);
 });
 
 test('延長の目安エネルギー：開始時の値から、フルメンの分だけ時間で増える（上限まで）', () => {

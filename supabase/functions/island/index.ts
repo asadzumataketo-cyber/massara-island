@@ -220,7 +220,7 @@ async function finishBattle(bt: BRow, cmds: unknown) {
       const dExtra: Record<string, unknown> = {};
       // 守る側の「戦闘中」を消す。ただし後から別の戦闘が始まっていたら（印の期限がこの戦闘より後）残す
       if (d.battle_until && Date.parse(d.battle_until) <= Date.parse(bt.ends_at) + BATTLE_GRACE_MS) dExtra.battle_until = null;
-      const sh = G.shieldMin(sum.pct); if (sh > 0) dExtra.shield_until = iso(now + sh * 60e3); // 攻められた側の保護（30〜49%は1時間、50%以上は3時間）
+      const sh = G.shieldMin(sum.pct); if (sh > 0) dExtra.shield_until = iso(now + sh * 60e3); // 攻められた側の保護（30〜49%は2時間、50%以上は6時間。数値は rules.js の shieldMin）
       if (!await saveRow(d, dExtra)) continue;
       defSaved = true;
       // 結果を先に書く（以後は2回目の battle_end もこの結果を返す）
@@ -353,7 +353,7 @@ Deno.serve(async (req) => {
       const k = Number(b.k), d = G.BD[b.t as keyof typeof G.BD];
       if (!d || (d as any).hide) fail('その建物はありません');
       if (!(k >= 0 && k < G.N * G.N) || !G.isOpen(st, k)) fail('霧の中には建てられません');
-      if ((d as any).lv && st.lv < (d as any).lv) fail('開拓レベル' + (d as any).lv + 'で解放されます');
+      if ((d as any).lv && st.lv < (d as any).lv) fail('Lv' + ((d as any).lv + 1) + 'から建てられます');
       if (st.blds.some((x: any) => x.k === k)) fail('もう建物があります');
       const ty = t[k];
       if (!G.isLand(ty)) fail('水の上には建てられません');
