@@ -1,0 +1,14 @@
+{
+  "memo": "戦闘で使う、届いている絵の一覧（assets/ からの相対パス。png か webp）。ここに書いた絵だけを読み、書いていない絵は仮の絵（battle-art.js）・仮の効果で動く。無い絵を取りに行くと通信エラーが出るため、置いただけでは使われない。名前は ChatGPT 依頼文の B1・B2・B4・D（characters/<種類>_<向き>、enemies/enemy_<種類>_right、fx/<名前>）。1枚は 横に12コマ（立ち1・歩き4・攻撃4・やられ3）、隊長を8コマで作った場合も読める",
+  "files": [
+    "characters/mars_right.webp",
+    "characters/diana_right.webp",
+    "characters/inf_right.webp",
+    "characters/jupiter_right.webp",
+    "characters/neptune_right.webp",
+    "characters/hayabusa_right.webp",
+    "enemies/enemy_mars_right.webp",
+    "enemies/enemy_diana_right.webp",
+    "enemies/enemy_inf_right.webp"
+  ]
+}

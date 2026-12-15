@@ -181,7 +181,7 @@ const draws = (page, ms = 2000) => page.evaluate(ms => new Promise(res => {
   const dc = await draws(page, 1500); check('動きを減らす設定では何も描き直さない', dc.all === 0, `（drawImage ${dc.all}/秒）`);
   check('動きを減らす設定：画面のエラーなし', errs.length === 0, errs.slice(0, 3).join(' / ')); await ctx.close();
 }
-// 9) 標準（旗なし）の経路で、画面の開閉と戦闘の出入り：戦闘中は #fx が隠れて3Dの戦闘が最前面、戻ると #fx が戻る
+// 9) 標準（旗なし）の経路で、画面の開閉と戦闘の出入り：戦闘中は #fx が隠れて絵の島の戦闘（#bfx）が最前面、戻ると #fx が戻る
 {
   const { ctx, page, errs, shot } = await open({ width: 390, height: 844 }, '');
   const top = () => page.evaluate(() => { const e = document.elementFromPoint(innerWidth / 2, innerHeight / 2); return e ? e.id || e.tagName : ''; });
@@ -197,11 +197,11 @@ const draws = (page, ms = 2000) => page.evaluate(ms => new Promise(res => {
   check('body.battle の付け外しで #fx が隠れる・戻る', hid && await fxShown());
   await page.evaluate(async () => {
     const g = await import('/game.js'), v = await import('/battle-view.js');
-    window.__bv = v; window.__bp = v.openBattle({ call: g.call, scene: g.scene, cam: g.cam, ctr: g.ctr, to: 'b07b07b0-0000-4000-8000-000000000002', name: '上位の島' });
+    window.__bv = v; window.__bp = v.openBattle({ call: g.call, scene: g.scene, cam: g.cam, ctr: g.ctr, to: 'b07b07b0-0000-4000-8000-000000000002', name: '上位の島', fixed: true });
   });
-  await page.waitForFunction(() => window.__bv.openBattle.last, null, { timeout: 20000 }); await page.waitForTimeout(1500);
+  await page.waitForFunction(() => window.__bv.openBattle.last && document.getElementById('btLoad').hidden, null, { timeout: 30000 }); await page.waitForTimeout(1500);
   const inB = { fx: await fxShown(), top: await top(), note: await page.evaluate(() => { const n = document.getElementById('fxNote'); return !!n && getComputedStyle(n).display !== 'none'; }) };
-  check('標準：戦闘中は #fx と案内が隠れ、最前面は戦闘の3D', !inB.fx && !inB.note && inB.top !== 'fx', JSON.stringify(inB));
+  check('標準：戦闘中は #fx と案内が隠れ、最前面は絵の島の戦闘（#bfx）', !inB.fx && !inB.note && inB.top === 'bfx', JSON.stringify(inB));
   await shot('battle');
   await page.evaluate(() => { const q = document.getElementById('btQuit'); q.click(); q.click(); });
   await page.waitForFunction(() => !document.getElementById('btRes').hidden, null, { timeout: 20000 }); await page.waitForTimeout(800);
