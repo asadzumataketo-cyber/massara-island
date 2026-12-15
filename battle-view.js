@@ -2,38 +2,25 @@
 // 勝ち負けの計算は battle.js（サーバーと同じもの）。ここは描画と操作の記録だけで、状態には触らない。
 // three は index.html が CDN の通常スクリプトで読む（グローバルの THREE）。Node のテストからは読み込まない。
 import { UNIT, summary } from './battle.js';
-import { N, C0, isLand, TROOPS, CAPTAINS, RES, ENERGY } from './rules.js';
+import { N, C0, isLand } from './rules.js';
 import { unitModel, wallModel, extraModel, bldModel, paintTiles, makeSea, bake } from './models.js';
-import { shoreField, burn, fxBudget, countUp } from './gfx.js';
+import { shoreField, burn, fxBudget } from './gfx.js';
 import { glbBuilding, buildIsland } from './assets3d.js';
-import { createFlow, put, go, quit, advance, ext, decline, clockLabel, deployTiles, QUIPS, energyAt, resultKind } from './battle-flow.js';
+import { TROOP, $, esc, capName, uName, ICON, rollNumbers, showResult } from './battle-hud.js';
+import { createStage, runFixed } from './battle-fixed.js';
+import { createFlow, put, go, quit, advance, ext, decline, clockLabel, deployTiles, QUIPS, energyAt } from './battle-flow.js';
 
 const T3 = globalThis.THREE;
 const LAYER = 1;            // 戦闘の物はこの層だけに置き、カメラもこの層だけを見る（自分の島は層0のまま隠れる）
 const EXT_WAIT = 8000;      // 時計0で延長の返事を待つ長さ（ミリ秒）
 const TAP_PX = 10;          // これより動いたらカメラを回す操作。タップとして扱わない
-const TROOP = ['mars', 'diana', 'inf'];
-const $ = id => document.getElementById(id);
-const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const W = v => (v - 50) / 100 - C0;                  // 戦闘の座標（1/100タイル）→ 画面の座標
 const P = k => [k % N - C0, (k / N | 0) - C0];
-const capName = c => CAPTAINS[c].n.split('・')[0];
-const uName = u => TROOPS[u] ? TROOPS[u].n : capName(u);
-
-// 手持ちの札の絵（一つの線の太さでそろえる）
-const ICON = {
-  mars: '<path d="M8 20c0-6 3.5-10 8-10s8 4 8 10v3H8z" fill="#c9a75c" stroke="#7a5a22" stroke-width="1.4"/><path d="M10 11c2-6 10-6 12 0" fill="#b83a3a" stroke="#8e2a2a" stroke-width="1.2"/><path d="M12 19h8v4h-8z" fill="#1f2d52"/>',
-  diana: '<path d="M10 5c9 4 9 18 0 22" fill="none" stroke="#7a5233" stroke-width="2.4" stroke-linecap="round"/><path d="M10 5v22" stroke="#e9dcbc" stroke-width="1"/><path d="M6 16h20" stroke="#3e6e2e" stroke-width="2" stroke-linecap="round"/><path d="M26 16l-4-3v6z" fill="#9a9e9f"/>',
-  inf: '<path d="M9 25L20 12" stroke="#7a5233" stroke-width="2.6" stroke-linecap="round"/><path d="M18 9l7-2-2 7-3 2-4-4z" fill="#9a9e9f" stroke="#5a5f66" stroke-width="1.2" stroke-linejoin="round"/>',
-  jupiter: '<path d="M18 3L8 18h7l-3 11 12-16h-7l3-10z" fill="#f0d98c" stroke="#a9883f" stroke-width="1.4" stroke-linejoin="round"/>',
-  neptune: '<path d="M16 29V9M10 6v6c0 3 3 4 6 4s6-1 6-4V6M16 4v5" fill="none" stroke="#c9a75c" stroke-width="2.4" stroke-linecap="round"/>',
-  hayabusa: '<path d="M4 18c6-1 9-6 12-6s7 2 12 1c-3 4-8 6-12 6-5 0-8-1-12-1z" fill="#9a9e9f" stroke="#5a5f66" stroke-width="1.2"/><circle cx="17" cy="15" r="3" fill="#bfefff" stroke="#5a5f66"/><path d="M24 13l3-3" stroke="#b83a3a" stroke-width="2" stroke-linecap="round"/>'
-};
-
 let active = false;
 
 // 相手の島で戦う。結果（battle_end の out）を返す。始められない・通信できなかった時は null
-export async function openBattle({ call, scene, cam, ctr, to, name }) {
+// fixed：true なら、ホームと同じ絵の島の上で戦う（battle-fixed.js）。絵が読めなかった時と、false（?view=3d のホーム）は今の3Dの戦闘
+export async function openBattle({ call, scene, cam, ctr, to, name, fixed }) {
   if (active) return null;
   active = true;
   const ui = { root: $('bt'), load: $('btLoad') };
@@ -58,14 +45,22 @@ export async function openBattle({ call, scene, cam, ctr, to, name }) {
   let st;
   try { st = await call('battle_start', { to }); }
   catch (e) { unhook(); toast(e && e.message ? e.message : '通信できませんでした'); return null; }
-  ui.load.hidden = true;
-
   const f = createFlow(st.snap, st.seed, st.army);
   openBattle.last = { flow: f, start: st, out: null };
+  let stage = null; // 絵の島の舞台。絵が1枚でも読めない・2D が使えない時は捨てて、今の3Dの戦闘にする
+  if (fixed) {
+    const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    try { stage = createStage({ b: f.b, T: st.snap.T, reduced }); if (!(await stage.ready)) { stage.dispose(); stage = null; } }
+    catch (e) { console.warn('絵の島の戦闘を始められませんでした（3Dの戦闘にします）', e); if (stage) stage.dispose(); stage = null; }
+    if (!stage) console.warn('戦闘の絵を読めませんでした（3Dの戦闘にします）');
+  }
+  ui.load.hidden = true;
+  openBattle.last.stage = stage;
   // 延長ボタンを出すかの目安。battle_start の後の自分の島のエネルギーに、戦闘中にフルメンでたまる分を足していく
   // （支払いはサーバーが締めた時点で判定）。frame ごとに energyAt で計算し直す
   f.base = null;
   call('state').then(j => { if (j && j.st && j.st.r) f.base = { e: Number(j.st.r.e) || 0, rate: Number(j.rates && j.rates.e) || 0, cap: Number(j.ecap) || Infinity, at: Date.now() }; }).catch(() => { });
+  if (stage) return new Promise(done => runFixed({ f, st, call, name, toast, unhook, done, stage, reduced: matchMedia('(prefers-reduced-motion: reduce)').matches, rec: openBattle.last }));
   return new Promise(done => run({ f, st, call, scene, cam, ctr, name, toast, unhook, done }));
 }
 
@@ -497,39 +492,8 @@ function run({ f, st, call, scene, cam, ctr, name, toast, unhook, done }) {
   }
   function show(out, local) {
     openBattle.last.out = out;
-    const pct = out ? out.pct : local.pct, kind = resultKind({ quit: b.quit, pct, sent: !!out });
-    $('btResT').textContent = kind;
-    $('btResBox').className = 'res parch' + (kind === '勝ち' ? '' : kind === '通信エラー' ? ' err' : ' lose');
-    const lost = out ? out.lost : local.lost, rows = [];
-    const list = (o, f) => Object.entries(o || {}).filter(([, n]) => n > 0).map(f).join('・');
-    const row = (img, k, v, cls = '', sub = '') => `<div class="kv"><img src="assets/ui/${img}.webp" alt=""><span>${esc(k)}${sub ? `<small class="sub">${esc(sub)}</small>` : ''}</span><b class="num ${cls}">${esc(v)}</b></div>`;
-    rows.push(row('power', '壊した割合', pct + '%'));
-    if (out) { const loot = list(out.loot, ([r, n]) => RES[r] + n) || 'なし'; rows.push(row('res-w', '奪った素材', loot, loot.length > 8 ? 'long' : '')); }
-    const lostN = Object.values(lost || {}).reduce((a, n) => a + n, 0);
-    rows.push(row('troop-mars', '失った兵', lostN + '人', '', (list(lost, ([u, n]) => uName(u) + n) || '') + (local.capDown ? (lostN ? '。' : '') + capName(capKey) + 'は倒れた（しばらく休む）' : '')));
-    if (out) rows.push(row('shield', '燃え落ちた建物', out.burnt ? '1棟' : '0棟', '', out.burnt ? '「' + name + '」の' + out.burnt : ''));
-    if (out && out.trophies) { const t = out.trophies.att; rows.push(row('trophy', 'トロフィー', (t > 0 ? '+' : t < 0 ? '−' : '±') + Math.abs(t), t > 0 ? 'up' : t < 0 ? 'down' : '')); }
-    if (out && out.ext) rows.push(row('res-e', '増援', '30秒延長', '', 'エネルギー' + ENERGY.ext + 'を使った'));
-    else if (local.ext && out && !out.ext) rows.push(row('res-e', '増援', 'なし', '', '締めた時にエネルギーが足りず、延長は無しで数えた'));
-    $('btResList').innerHTML = rows.join('');
-    rollNumbers($('btResList'));
+    const kind = showResult({ b, out, local, capKey, name, budget });
     if (kind === '勝ち' && party <= 0) party = budget.shake ? 2.4 : 1.2; // 金の花火は4回ほど（粒は使い回しの器の中だけ）
-    const note = $('btResNote');
-    note.hidden = !!out; note.textContent = out ? '' : '戦闘の通信に失敗しました。電波を確かめて「再試行」を押してください。送れないまま時間がたつと、兵を置かなかった戦いとして締められます。';
-    $('btRetry').hidden = !!out;
-    $('btRes').hidden = false; $('btBack').focus({ preventScroll: true });
-  }
-  // 結果の数字を0から数え上げる（行は CSS で順に出る）。動きを減らす設定ではそのまま出す
-  function rollNumbers(root) {
-    root.querySelectorAll('.kv').forEach((r, i) => r.style.setProperty('--i', i));
-    if (!budget.shake) return;
-    root.querySelectorAll('b.num').forEach((el, i) => {
-      const m = /^([+−]?)(\d+)(\D*)$/.exec(el.textContent); if (!m) return;
-      const n = +m[2], t0 = performance.now() + 180 + i * 70, dur = 650;
-      el.textContent = m[1] + '0' + m[3];
-      const step = now => { const t = (now - t0) / dur; el.textContent = m[1] + countUp(n, t) + m[3]; if (t < 1 && el.isConnected) requestAnimationFrame(step); };
-      requestAnimationFrame(step);
-    });
   }
   function leave(out) {
     left = true;
