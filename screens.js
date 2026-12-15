@@ -1,6 +1,6 @@
 // 画面の決まりごと（three と DOM を使わない部分）。表示の文言・押せるかの判定・画面の切り替え。
 // 描くのは ui.js。ここは Node のテスト（tests/screens.test.js）で確かめる。
-import { BD, RES, CUR, TROOPS, CAPTAINS, ENERGY, army, isOpen, isLand, amt, nb } from './rules.js';
+import { BD, RES, CUR, TROOPS, CAPTAINS, ENERGY, GACHA_COST, pullsToPity, gachaText, army, isOpen, isLand, amt, nb } from './rules.js';
 import { UNIT } from './battle.js';
 
 const NAME = { ...RES, ...CUR };
@@ -75,6 +75,15 @@ export const ONBOARD = [
   { title: '島が育ったら、ほかの島へ攻め込みましょう', text: '兵と隊長を率いて、攻め込んだ島から素材を持ち帰りましょう。\nその前に、神託であなたの隊長を呼びます！' }
 ];
 export const FOLLOWERS = 'レギオナリウス3人がついてきた';
+// 追加召喚の画面の中身（初回召喚の後だけ出す）。toPity：確定まで何回か（1＝次で確定）。全員加入後は天井なし
+export function summonPanel(v) {
+  const st = v.st;
+  if (!st.g0 || !st.captain) return { show: false };
+  const toPity = pullsToPity(st), owned = (st.owned || []).map(k => ({ ...captainCard(k), active: st.captain === k }));
+  return { show: true, coins: st.c || 0, cost: GACHA_COST, canPull: (st.c || 0) >= GACHA_COST, toPity, allOwned: toPity === null, owned,
+    pityText: toPity === null ? '' : toPity <= 1 ? '次の1回で隊長が確定します' : 'あと' + toPity + '回で隊長が確定します' };
+}
+export const summonResultText = r => gachaText(r);
 export const captainCard = k => { const c = CAPTAINS[k]; return { k, n: c.n, who: c.who, good: c.good, quirk: c.quirk }; };
 
 // 兵の札の中身
