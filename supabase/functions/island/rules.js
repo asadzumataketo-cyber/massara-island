@@ -4,39 +4,39 @@ export const RES = { w: '木', s: '石', f: '食料', i: '鉄', e: 'エネルギ
 export const BD = {
   hut:      { n: '小屋', d: 'はじまりの小屋。2人住める', cost: {}, cap: 2, hide: 1 },
   house:    { n: '家', d: '村人が2人住める', cost: { w: 10, s: 4 }, cap: 2 },
-  lumber:   { n: '木こり小屋', d: '村人が木を切ってくる（木10/分）', cost: { w: 12, s: 2 }, job: 'w', rate: 10 },
-  quarry:   { n: '石切り場', d: '村人が岩を割ってくる（石8/分）', cost: { w: 14 }, job: 's', rate: 8 },
-  farm:     { n: '畑', d: '村人が耕して食料を作る（食料8/分）', cost: { w: 6 }, job: 'f', rate: 8 },
-  fisher:   { n: '漁師小屋', d: '水辺に建てる。魚をとる（食料10/分）', cost: { w: 8, s: 2 }, job: 'f', rate: 10, shore: 1 },
+  lumber:   { n: '木こり小屋', d: '村人が木を切ってくる（木2/分）', cost: { w: 10 }, job: 'w', rate: 2 },
+  quarry:   { n: '石切り場', d: '村人が岩を割ってくる（石1.5/分）', cost: { w: 10 }, job: 's', rate: 1.5 },
+  farm:     { n: '畑', d: '村人が耕して食料を作る（食料4/分）', cost: { w: 6 }, job: 'f', rate: 4 },
+  fisher:   { n: '漁師小屋', d: '水辺に建てる。魚をとる（食料5/分）', cost: { w: 8, s: 2 }, job: 'f', rate: 5, shore: 1 },
   store:    { n: '倉庫', d: '素材の上限 +100', cost: { w: 20, s: 10 }, store: 100 },
   well:     { n: '井戸', d: '村人の機嫌がよくなり家出しにくい', cost: { s: 12, i: 2 }, happy: 1 },
   tower:    { n: 'スペクラ', d: '防衛+4。スパイを見つけやすくなる', cost: { w: 15, s: 15 }, def: 4 },
   hideout:  { n: 'スパイの隠れ家', d: 'スパイを送れるようになる。1軒ごとに成功率+10%', cost: { w: 20, s: 10 }, spy: 1 },
-  mine:     { n: '鉱山', d: '鉄を掘る（鉄3/分）', cost: { w: 20, s: 15 }, job: 'i', rate: 3, lv: 1 },
+  mine:     { n: '鉱山', d: '鉄を掘る（鉄0.5/分）', cost: { w: 20, s: 15 }, job: 'i', rate: 0.5, lv: 1 },
   barracks: { n: '兵舎', d: '村人1人が兵を育てる（育てる兵の種類を選べる）', cost: { w: 25, s: 20, i: 5 }, job: 'army', lv: 1 },
   wall:     { n: 'ムールス', d: '兵の進路をふさぐ', cost: { s: 6 }, wall: 1 },
-  fulmen:   { n: 'フルメン', d: '戦いに使うエネルギーを作る', cost: { w: 20, s: 20, i: 5 }, energy: 1 },
+  fulmen:   { n: 'フルメン', d: '戦いに使うエネルギーを作る', cost: { w: 20, s: 20, i: 5 }, energy: 0.1 },
   onsen:    { n: '温泉', d: '掘ったら湧いた。家出しなくなる', cost: {}, hide: 1, happy: 1 }
 };
 // 開拓レベルごとの開放範囲 r：島の絵の中心（HOME）からの距離。Lv1 は真ん中の草地20マス、最後は絵の草地すべて
 export const LV = [{ r: 3 }, { r: 4.5, c: { w: 30, s: 20, f: 10 } }, { r: 6.1, c: { w: 80, s: 60, f: 40 } }, { r: 8, c: { w: 150, s: 120, f: 80, i: 15 } }];
-export const EAT = 0.4;            // 村人1人の食料/分
+export const EAT = 0.2;            // 村人1人の食料/分
 export const OFFLINE_MAX = 8 * 60; // 留守中に進む最大分数
-export const NEW_SHIELD_MIN = 120; // 新規プレイヤーの保護（分）
+export const NEW_SHIELD_MIN = 480; // 新規プレイヤーの保護（分）
 export const RAID_SHIELD_MIN = 60; // 攻め込まれた後の保護（分）。古い raid 用
 // 直接戦闘で攻められた側の保護（分）：壊された割合で段階を付ける
-export const shieldMin = pct => pct >= 50 ? 180 : pct >= 30 ? 60 : 0;
+export const shieldMin = pct => pct >= 50 ? 360 : pct >= 30 ? 120 : 0;
 // エネルギー：直接戦闘の開始と、締め切り後の増援（延長）に使う
-export const ENERGY = { battle: 10, ext: 15 };
-export const E0 = 20; // 最初のエネルギー
+export const ENERGY = { battle: 10, ext: 10 };
+export const E0 = 30; // 最初のエネルギー
 export const CUR = { c: 'アウルム' }; // ゲームだけの通貨 st.c の表示名
 export const COIN_MAX = 9999999; // アウルム（st.c）の上限。RES とは別の通貨（鍵は c）で、総合力には入れない
 export const NAMES = ['たけし','ゆうと','はると','さくら','ひなた','そうた','みお','けんじ','あおい','りく','ゆい','だいち','こはる','しょう','まな','げんさん','とめ','ポチ','ジョン','かつお','まさる','のぞみ','ごんた','すずめ','てつ','ひろし','ちよ','ぼんじり','ゆきち','まめ'];
 // 兵の種類。cost は1人ぶんの素材、mins は1人育つのにかかる分数（表示名は仮）
 export const TROOPS = {
-  mars:  { n: 'レギオナリウス', cost: { f: 8, i: 1 }, mins: 1 },
-  diana: { n: 'サギッタリウス', cost: { f: 6, w: 4, i: 1 }, mins: 1 },
-  inf:   { n: 'ペデス', cost: { f: 5 }, mins: 0.5 }
+  mars:  { n: 'レギオナリウス', cost: { f: 8, i: 1 }, mins: 12 },
+  diana: { n: 'サギッタリウス', cost: { f: 6, w: 4, i: 1 }, mins: 12 },
+  inf:   { n: 'ペデス', cost: { f: 5 }, mins: 8 }
 };
 // 隊長（初回ガチャで1人もらう）
 export const CAPTAINS = {
@@ -105,7 +105,7 @@ export function rates(st) { // 1分あたり
 export const can = (st, c) => Object.entries(c).every(([r, n]) => (st.r[r] || 0) >= n);
 export const pay = (st, c) => Object.entries(c).forEach(([r, n]) => { st.r[r] -= n; });
 export function newState(seed, name) {
-  return { seed, name, r: { w: 5, s: 0, f: 20, i: 0, e: E0 }, c: 0, blds: [{ t: 'hut', k: HOME }], v: ['たけし', 'さくら'], troops: { mars: 0, diana: 0, inf: 0 }, captain: null, capRest: 0, g0: 0, lv: 0, t: {}, last: Date.now(), acc: { grow: 0, starve: 0, inc: 0 }, log: [], g: 0, gq: [0, 0], cd: {}, scout: {} };
+  return { seed, name, r: { w: 10, s: 0, f: 20, i: 0, e: E0 }, c: 0, blds: [{ t: 'hut', k: HOME }], v: ['たけし', 'さくら'], troops: { mars: 0, diana: 0, inf: 0 }, captain: null, capRest: 0, g0: 0, lv: 0, t: {}, last: Date.now(), acc: { grow: 0, starve: 0, inc: 0 }, log: [], g: 0, gq: [0, 0], cd: {}, scout: {}, mig: 1 };
 }
 // 古い保存データを今の形にする（その場で書き換えて返す。何度かけても同じ）
 export function migrate(st) {
@@ -117,6 +117,8 @@ export function migrate(st) {
   if (st.r.e === undefined) st.r.e = E0;
   if (st.c === undefined) st.c = 0;
   for (const b of st.blds) if (b.t === 'barracks' && !b.train) b.train = 'mars';
+  // 段階1の目標の入れ替え：旧目標の数 st.g は維持。通過済みの新目標5・8・10のアウルムだけ、初回の1回だけ補填する（素材は配らない）
+  if (!st.mig) { st.mig = 1; for (const n of [5, 8, 10]) if ((st.g || 0) >= n) st.c = Math.min(COIN_MAX, st.c + GOALS[n - 1][2].c); }
   return st;
 }
 // 古い島（種ごとに違う形だった頃）の建物と採取の記録を、固定の島に合わせる。元の st は変えず、新しい st を返す（何度かけても同じ）。
@@ -193,19 +195,29 @@ function incident(st, T, now, rnd, happy) {
   else if (r < .72) { st.r.f = Math.min(C, st.r.f + 15); addLog(st, '大漁！ 食料+15', 0, now); }
   else if (r < .8 && st.r.s > 8) { const n = Math.ceil(st.r.s * .15); st.r.s -= n; addLog(st, '村人が石で水切り遊びをして、石が' + n + '個沈んだ', 1, now); }
 }
+// 序盤の目標10個：[文, 条件（所有で判定）, 報酬]。報酬の素材は上限まで、c（アウルム）は素材枠の外で COIN_MAX まで
 export const GOALS = [
-  ['木を10本集めよう（木をタップ）', st => st.r.w >= 10 || st.blds.length > 1],
-  ['家を建てよう', st => count(st, 'house') > 0],
-  ['木こり小屋を建てて村人に働いてもらおう', st => count(st, 'lumber') > 0],
-  ['畑か漁師小屋で食料を確保しよう', st => count(st, 'farm') + count(st, 'fisher') > 0],
-  ['村人を5人にしよう', st => st.v.length >= 5],
-  ['スペクラを建てて守りを固めよう', st => count(st, 'tower') > 0],
-  ['島を開拓しよう', st => st.lv >= 1],
-  ['兵舎を建てて兵を育てよう', st => army(st) >= 3],
-  ['どこかの島に攻め込もう', st => (st.wins || 0) >= 1],
-  ['村人を15人にしよう', st => st.v.length >= 15]
+  ['木こり小屋か畑を建てよう（どちらか1棟）', st => count(st, 'lumber') + count(st, 'farm') > 0, { w: 10, s: 4 }],
+  ['家を建てて仲間を迎えよう', st => count(st, 'house') > 0, { w: 6, f: 10 }],
+  ['木と食料を自動で集めよう（木こり小屋と、畑か漁師小屋）', st => count(st, 'lumber') > 0 && count(st, 'farm') + count(st, 'fisher') > 0, { w: 10 }],
+  ['石切り場を建てよう', st => count(st, 'quarry') > 0, { w: 10, s: 5, f: 10 }],
+  ['島をLv2に広げよう', st => st.lv >= 1, { w: 20, s: 15, c: 100 }],
+  ['鉱山で鉄を作ろう', st => count(st, 'mine') > 0, { w: 25, s: 20, i: 5 }],
+  ['兵舎を建てよう', st => count(st, 'barracks') > 0, { w: 20, s: 20, i: 5 }],
+  ['フルメンを建てよう', st => count(st, 'fulmen') > 0, { w: 10, s: 4, c: 100 }],
+  ['倉庫で素材の上限を増やそう', st => count(st, 'store') > 0, { w: 20, s: 10, f: 10 }],
+  ['島をLv3に広げよう', st => st.lv >= 2, { c: 100, f: 20 }]
 ];
-export function checkGoals(st) { let n = 0; while (GOALS[st.g] && GOALS[st.g][1](st)) { st.g++; n++; const C = cap(st); st.r.w = Math.min(C, st.r.w + 10); st.r.f = Math.min(C, st.r.f + 10); addLog(st, '目標クリア！ ごほうびに木10・食料10'); } return n; }
+export const rewardText = r => Object.entries(r).map(([k, n]) => (k === 'c' ? CUR.c : RES[k]) + n).join('・');
+export function checkGoals(st) {
+  let n = 0;
+  while (GOALS[st.g] && GOALS[st.g][1](st)) {
+    const rw = GOALS[st.g][2]; st.g++; n++; const C = cap(st);
+    for (const [k, v] of Object.entries(rw)) { if (k === 'c') st.c = Math.min(COIN_MAX, (st.c || 0) + v); else st.r[k] = Math.min(C, (st.r[k] || 0) + v); }
+    addLog(st, '目標クリア！ ごほうびに' + rewardText(rw));
+  }
+  return n;
+}
 export const power = st => army(st) * 2 + st.v.length + st.blds.length;
 // 総合力（ランキングと相手選び）：城壁を除く建物ごとにレベル×10（レベルの無い建物は1）、島民1人5、兵1人2、防衛値、隊長30
 export const total = st => st.blds.reduce((a, b) => a + (b.t !== 'wall' ? (b.lv || 1) * 10 : 0), 0) + st.v.length * 5 + army(st) * 2 + defense(st) + (st.captain ? 30 : 0);
