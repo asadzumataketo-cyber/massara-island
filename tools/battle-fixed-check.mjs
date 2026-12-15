@@ -105,6 +105,19 @@ if (mode === 'layout') {
     await page.evaluate(() => document.getElementById('btBack').click()); await page.waitForTimeout(500);
     await ctx.close();
   }
+  // 兵の絵の読み込みが止まったまま（遅い回線）でも、時間切れ（artWait）の後は仮の絵で戦闘が始まる。読み込みが終わった絵は後から差し替わる
+  {
+    const { ctx, page, errs } = await open({ width: 390, height: 844 }, async p => { await p.route('**/assets/characters/mars_right.webp', () => { }); }); // 返事を返さない
+    await page.evaluate(() => { window.__t0 = performance.now(); });
+    await start(page);
+    const r = await page.evaluate(() => ({ hidden: document.getElementById('btLoad').hidden, stage: !!window.__bv.openBattle.last.stage, ms: performance.now() - window.__t0, art: Object.keys(window.__bv.openBattle.last.stage.art) }));
+    ok(r.hidden && r.stage && r.ms < 20000, '絵の読み込みが止まっても、時間切れの後に絵の島の戦闘が始まる ' + JSON.stringify({ ms: r.ms | 0, art: r.art.length }));
+    ok(!r.art.some(p => /characters\/mars_right/.test(p)) && r.art.length > 0, '止まった絵だけ仮の絵のまま、読めた他の絵は使う ' + r.art.join(','));
+    await page.evaluate(() => { const q = document.getElementById('btQuit'); q.click(); q.click(); });
+    await page.waitForFunction(() => !document.getElementById('btRes').hidden, null, { timeout: 20000 });
+    await page.evaluate(() => document.getElementById('btBack').click()); await page.waitForTimeout(500);
+    ok(errs.length === 0, '画面のエラーなし ' + errs.slice(0, 2).join(' / ')); await ctx.close();
+  }
   // 建物の絵が1枚読めない時は3Dの戦闘に戻る（ホームが絵の島のまま、戦闘の開始の時だけ読めない）
   {
     const { ctx, page, errs } = await open({ width: 390, height: 844 });

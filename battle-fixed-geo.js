@@ -54,6 +54,17 @@ export function unitArt(kind, side, dir) {
 // 届いている絵の一覧（assets/battle-art.json の files）。載っていない絵は取りに行かない（無い絵を取りに行くと通信エラーが出るため）
 export const artFiles = m => ((m && Array.isArray(m.files)) ? m.files : []).filter(f => typeof f === 'string' && /^(characters|enemies|fx)\/[A-Za-z0-9_]+\.(png|webp)$/.test(f)).map(f => 'assets/' + f);
 
+// 戦闘で実際に出る種類の絵だけ読む（メモリのため）。files：artFiles の結果。atk：出撃する兵・隊長の種類、def：相手の守備兵の種類。効果の絵（fx/）は全部
+export function neededArt(files, atk, def) {
+  return files.filter(f => {
+    const m = /^assets\/(characters|enemies)\/(?:enemy_)?([a-z]+)_/.exec(f);
+    return !m ? true : m[1] === 'characters' ? atk.includes(m[2]) : def.includes(m[2]);
+  });
+}
+// p が ms ミリ秒以内に終わらなければ fallback で先へ進む（p は止まっても放っておくだけ。失敗して投げた時も fallback）
+export const withTimeout = (p, ms, fallback) => new Promise(res => { const t = setTimeout(() => res(fallback), ms); p.then(v => { clearTimeout(t); res(v); }, () => { clearTimeout(t); res(fallback); }); });
+export const ART_WAIT_MS = 6000; // 兵の絵がそろうのを、戦闘の開始前に待つ長さ。過ぎたら仮の絵で始め、絵は読み終わった物から差し替える
+
 // 兵を置けるかもしれないマス：陸と、陸に面した海
 export function reachTiles(T) {
   const r = [];

@@ -10,7 +10,7 @@ import { FIX, sprite, spriteKinds, picToScreen, screenToPic } from './fixed.js';
 import { fxBudget } from './gfx.js';
 import { put, go, quit, advance, ext, decline, clockLabel, deployTiles, QUIPS, energyAt } from './battle-flow.js';
 import { TROOP, $, esc, capName, uName, ICON, showResult } from './battle-hud.js';
-import { tilePos, picTile, drawOrder, faceOf, bldLook, sheetLayout, frameIndex, unitArt, artFiles, battleView, UNIT_PX, FRAME_S } from './battle-fixed-geo.js';
+import { tilePos, picTile, drawOrder, faceOf, bldLook, sheetLayout, frameIndex, unitArt, artFiles, battleView, UNIT_PX, FRAME_S, neededArt, withTimeout, ART_WAIT_MS } from './battle-fixed-geo.js';
 import { placeholderSheet, CAP_KINDS } from './battle-art.js';
 
 const EXT_WAIT = 8000;  // 時計0で延長の返事を待つ長さ（ミリ秒）
@@ -29,7 +29,7 @@ export function createStage({ b, T, reduced }) {
   cv.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;z-index:3;touch-action:none;display:block'; // #fx（ホーム）は戦闘中は隠れている。HUD（#bt）は z-index 8
   document.getElementById('c').after(cv);
   const g = cv.getContext('2d'), budget = fxBudget(reduced);
-  const stage = { ok: false, el: cv, ready: null, art: {} };
+  const stage = { ok: false, el: cv, ready: null, art: {}, artWait: ART_WAIT_MS }; // artWait：確認用に変えられる
   let bg = null, W = 0, H = 0, dpr = 1, V = { s: 1, dx: 0, dy: 0 }, ins = { top: 70, bottom: 130 }, bgc = null, shakeT = 0, shakeA = 0, dead = false;
   const spr = {}, art = stage.art, ph = {}, dark = {}; // spr：建物の絵 / art：届いた兵・効果の絵（パス→画像）/ ph：仮の絵 / dark：暗くした建物の絵
   const bAt = new Map(b.blds.map((o, j) => [o.k, j]));
@@ -44,8 +44,11 @@ export function createStage({ b, T, reduced }) {
     const kinds = spriteKinds(), [b0, ...ss] = await Promise.all([img(FIX.bg), ...kinds.map(t => img(sprite(t)))]);
     if (dead || !b0 || !ss.every(Boolean)) return false;
     bg = b0; kinds.forEach((t, i) => { spr[t] = ss[i]; });
-    const man = await fetch('assets/battle-art.json').then(r => r.ok ? r.json() : null).catch(() => null);
-    await Promise.all(artFiles(man).map(p => img(p).then(i => { if (i) art[p] = i; })));
+    // 兵・効果の絵：出る種類だけ読む。ART_WAIT_MS 待ってもそろわなければ仮の絵で始め、読み終わった絵は次のコマから使う（止まっても戦闘は止まらない）
+    const atk = [...TROOP.filter(u => b.left[u] > 0), ...(b.left.cap ? [b.left.cap] : [])], def = [...new Set(b.units.filter(u => u.side === 'def').map(u => u.u))];
+    const loading = fetch('assets/battle-art.json').then(r => r.ok ? r.json() : null).catch(() => null)
+      .then(man => Promise.all(neededArt(artFiles(man), atk, def).map(p => img(p).then(i => { if (i && !dead) art[p] = i; }))));
+    await withTimeout(loading, stage.artWait, null);
     if (dead) return false;
     stage.ok = true; size();
     return true;

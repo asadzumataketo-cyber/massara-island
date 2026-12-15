@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { N, genIsland, isLand, nb } from '../rules.js';
 import { FIX, toPic, picToScreen } from '../fixed.js';
 import {
-  tilePos, picTile, drawOrder, faceOf, bldLook, sheetLayout, frameIndex, unitArt, artFiles, battleView, reachTiles, UNIT_PX
+  tilePos, picTile, drawOrder, faceOf, bldLook, sheetLayout, frameIndex, unitArt, artFiles, battleView, reachTiles, UNIT_PX, neededArt, withTimeout
 } from '../battle-fixed-geo.js';
 
 const cx = k => (k % N) * 100 + 50, cz = k => (k / N | 0) * 100 + 50; // battle.js と同じ：タイル k の中心
@@ -120,4 +120,17 @@ test('置けるマス：陸と、陸に面した海だけ', () => {
   const r = reachTiles(T);
   for (const k of r) assert.ok(isLand(T[k]) || nb(k).some(j => isLand(T[j])));
   assert.ok(!r.includes(0), '島から遠い海は含めない');
+});
+
+test('出る種類の絵だけ読む：出撃しない兵・出ない守備兵の絵は読まない（fx は全部）', () => {
+  const all = artFiles({ files: ['characters/mars_right.webp', 'characters/diana_right.webp', 'characters/jupiter_right.webp', 'characters/neptune_right.webp', 'enemies/enemy_mars_right.webp', 'enemies/enemy_inf_right.webp', 'fx/explosion.png'] });
+  assert.deepEqual(neededArt(all, ['mars', 'jupiter'], ['mars']), ['assets/characters/mars_right.webp', 'assets/characters/jupiter_right.webp', 'assets/enemies/enemy_mars_right.webp', 'assets/fx/explosion.png']);
+  assert.deepEqual(neededArt(all, [], []), ['assets/fx/explosion.png']);
+});
+test('読み込みの時間切れ：止まったままでも ms 後に fallback で進む。失敗しても進む。早く終われば結果を返す', async () => {
+  const t0 = Date.now();
+  assert.equal(await withTimeout(new Promise(() => { }), 30, 'late'), 'late', '永久に止まる読み込み');
+  assert.ok(Date.now() - t0 < 500);
+  assert.equal(await withTimeout(Promise.reject(new Error('x')), 1000, 'failed'), 'failed', '失敗');
+  assert.equal(await withTimeout(Promise.resolve('ok'), 1000, 'late'), 'ok', '間に合った');
 });
